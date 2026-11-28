@@ -25,7 +25,9 @@ ROOT = Path(__file__).resolve().parent
 PG_BIN = Path(os.environ.get("MIRA_PG_BIN") or ROOT / "pgsql" / "bin")
 BACKEND = Path(os.environ.get("MIRA_BACKEND_DIR") or ROOT / "backend")
 WEB = Path(os.environ.get("MIRA_WEB_BUNDLE") or ROOT / "web")
-DATA = Path(os.environ.get("MIRA_HOME") or Path(os.environ.get("LOCALAPPDATA", "~")) / "MIRA")
+DATA = Path(
+    os.environ.get("MIRA_HOME") or Path(os.environ.get("LOCALAPPDATA", "~")) / "MIRA"
+)
 EXE = ".exe" if os.name == "nt" else ""
 PGDATA = DATA / "db"
 LOGS = DATA / "logs"
@@ -43,13 +45,25 @@ def log(msg: str) -> None:
         f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
 
 
-def run(*args: str, check: bool = True) -> subprocess.CompletedProcess:
+def run(
+    *args: str, check: bool = True, capture: bool = True
+) -> subprocess.CompletedProcess:
+    # capture=False for commands that leave a process running (pg_ctl start): on Windows that
+    # process inherits the output pipes, so waiting to read them would never finish.
+    out = subprocess.PIPE if capture else subprocess.DEVNULL
     r = subprocess.run(  # noqa: S603 - fixed binaries shipped with MIRA
-        list(args), capture_output=True, text=True, creationflags=NO_WINDOW
+        list(args),
+        stdout=out,
+        stderr=out,
+        stdin=subprocess.DEVNULL,
+        text=True,
+        creationflags=NO_WINDOW,
     )
     if r.returncode and check:
         log(f"{args[0]} failed ({r.returncode}): {r.stdout}\n{r.stderr}")
-        raise RuntimeError(f"{Path(args[0]).name} failed: {r.stderr.strip() or r.stdout.strip()}")
+        raise RuntimeError(
+            f"{Path(args[0]).name} failed: {(r.stderr or r.stdout or '').strip()}"
+        )
     return r
 
 
@@ -95,7 +109,8 @@ def start_database() -> None:
     if status.returncode != 0:
         LOGS.mkdir(parents=True, exist_ok=True)
         run(str(PG_BIN / f"pg_ctl{EXE}"), "start", "-w", "-t", "60", "-D", str(PGDATA),
-            "-l", str(LOGS / "postgres.log"))  # fmt: skip
+            "-l", str(LOGS / "postgres.log"), capture=False)  # fmt: skip
+    log("Database running")
     exists = run(
         str(PG_BIN / f"psql{EXE}"), "-h", "127.0.0.1", "-p", str(DB_PORT), "-U", "mira",
         "-d", "postgres", "-tAc", "SELECT 1 FROM pg_database WHERE datname = 'mira'",
@@ -113,7 +128,15 @@ def stop() -> None:
             pass
         PID_FILE.unlink(missing_ok=True)
     if (PGDATA / "PG_VERSION").exists():
-        run(str(PG_BIN / f"pg_ctl{EXE}"), "stop", "-D", str(PGDATA), "-m", "fast", check=False)
+        run(
+            str(PG_BIN / f"pg_ctl{EXE}"),
+            "stop",
+            "-D",
+            str(PGDATA),
+            "-m",
+            "fast",
+            check=False,
+        )
     log("Stopped")
 
 
@@ -160,7 +183,9 @@ def main() -> None:
     # pythonw has no console: send anything printed to a log file instead of losing it.
     LOGS.mkdir(parents=True, exist_ok=True)
     if sys.stdout is None or sys.executable.lower().endswith("pythonw.exe"):
-        sys.stdout = sys.stderr = open(LOGS / "server.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+        sys.stdout = sys.stderr = open(
+            LOGS / "server.log", "a", encoding="utf-8", buffering=1
+        )  # noqa: SIM115
     try:
         if sys.argv[1:] == ["stop"]:
             stop()
