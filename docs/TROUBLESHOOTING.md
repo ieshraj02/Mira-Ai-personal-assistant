@@ -20,8 +20,8 @@ start only; if your volume predates that, run
 `docker compose exec db createdb -U mira mira_test`.
 
 **Port 5432 already in use**
-Another PostgreSQL is running. Stop it, or change the compose port mapping to `"5433:5432"` and
-update `MIRA_DATABASE_URL` and `MIRA_TEST_DATABASE_URL`.
+Another PostgreSQL is running. Stop it, or set `MIRA_DB_PORT=5433` in the root `.env` (compose
+uses it) and update `MIRA_DATABASE_URL` and `MIRA_TEST_DATABASE_URL` for local development.
 
 **Frontend says "Cannot reach the MIRA server"**
 The backend isn't running on port 8000, or the Vite proxy target is different. Set
@@ -39,3 +39,55 @@ revokes that session. Sign in again; the event appears under Privacy & security 
 **`429 Too many attempts`**
 Auth endpoints are rate limited per IP. Wait a minute, or raise
 `MIRA_AUTH_RATE_LIMIT_PER_MINUTE` for development.
+
+## Docker
+
+**`docker compose up` fails with `Invalid configuration: MIRA_JWT_SECRET…`**
+Copy `.env.docker.example` to `.env` next to `docker-compose.yml` and fill in both secrets.
+
+**Web page loads but "Connect Google" says the redirect URI doesn't match**
+`MIRA_PUBLIC_URL` must be the exact address you open MIRA at (scheme, host and port), and the same
+redirect URI must be registered in your Google or Microsoft app. The Connected services page shows
+the URI to copy.
+
+**Building the image behind a company proxy fails with certificate errors**
+Pass your proxy settings as build args (`--build-arg HTTPS_PROXY=…`) and add your proxy's CA
+certificate in an early layer of a local copy of the Dockerfile.
+
+## Chat, keys and tasks
+
+**"Chat needs an API key" or a feature shows as unavailable**
+Each person adds their own keys on the API keys page. Gemini alone is enough for chat and voice;
+tasks (computer control, calendar, email) need a Claude key. Settings on the phone and the
+Connected services page show exactly what's missing.
+
+**A task waits forever on "Needs you"**
+It is waiting for approval of a file change or an email. Approve or decline it on the Tasks page
+or the phone's Tasks tab.
+
+**Tasks can't touch my PC**
+The desktop agent must be running and signed in (see `agent/README.md`), and the folder or app
+must be in its allowlist.
+
+## Voice and wake word
+
+**Local voice says "not installed"**
+Install the extra: `uv sync --extra local-voice` (or build the image with
+`MIRA_EXTRAS=local-voice`). The first use downloads the Whisper model from Hugging Face, so the
+server needs internet access once.
+
+**Wake word never triggers**
+Run `uv run python -m app.cli fetch-wake-models` on the server once and allow the microphone. The
+Home screen orb reacts to sound, which shows whether the microphone is picked up. Browsers stop the microphone in background tabs; the
+desktop app keeps listening while minimised to the tray.
+
+## Phone app
+
+**The phone can't reach `http://192.168.x.x:8000`**
+The phone and server must be on the same network, and the server must listen on `0.0.0.0` (the
+Docker image does). iOS release builds need an HTTPS address.
+
+**Reminders don't pop up on the phone**
+Allow notifications in the app's Settings tab. Some Android phones delay notifications from
+battery-optimised apps; turning optimisation off for MIRA helps.
+

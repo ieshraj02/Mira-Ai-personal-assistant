@@ -1,81 +1,101 @@
 # Roadmap and feature status
 
-Status legend: **Done** = implemented and covered by automated tests. **Interface only** = code
-exists but has not run against the real service. **Not started**.
+Status legend:
+
+- **Done**: built, covered by automated tests, and run for real where this build environment
+  allowed it.
+- **Done, untested live**: built and covered by tests with mocked services, but never run against
+  the real service or device (no keys, account or hardware were available).
+- **Not built**.
+
+Test counts at the time of writing: backend 113 (pytest against real PostgreSQL + pgvector),
+web 15 (vitest), desktop agent 6, phone 10 (jest), plus Docker build and container smoke test.
 
 ## Phase 1: Foundation (Done)
 
-| Item | Status | Verified by |
-|---|---|---|
-| Monorepo layout, CI workflow | Done | `.github/workflows/ci.yml` |
-| FastAPI backend, config, health checks | Done | `tests/test_platform.py` |
-| PostgreSQL + pgvector, full schema, Alembic migration | Done | Upgrade, downgrade and drift check pass; vector search test |
-| Auth: register, login, JWT, rotating refresh tokens, logout | Done | `tests/test_auth.py` |
-| Device registration, listing, revocation | Done | `tests/test_auth.py` |
-| Audit log, rate limiting, encrypted credential storage, retention purge | Done | backend tests |
-| Authenticated WebSocket | Done | backend tests + browser run |
-| React/Vite/Tailwind shell: login/register, home, devices, security | Done | `npm test`, manual browser run |
+Monorepo, FastAPI backend, PostgreSQL + pgvector schema with Alembic, register and sign-in with
+rotating refresh tokens, devices and revocation, audit log, rate limiting, encrypted credential
+storage, authenticated WebSocket, React web shell.
 
-Known Phase 1 limitations:
-- Rate limiting is per-process. Move it to Redis before running multiple backend workers.
-- The web build keeps the refresh token in localStorage. The desktop and mobile apps should use
-  the OS keychain (Tauri plugin / Expo SecureStore).
-- No password reset or email verification yet (needs an email provider; Phase 7).
+## Phase 2: Multi-model intelligence
 
-## Phase 2: Multi-model intelligence (Not started)
+| Item | Status |
+|---|---|
+| Claude (official `anthropic` SDK) and Gemini (official `google-genai` SDK) providers | Done, untested live |
+| Router: auto, Claude only, Gemini only; fallback with backoff | Done, untested live |
+| Gemini-only mode (chat works without a Claude key; tasks need Claude) | Done, untested live |
+| Usage, latency and cost tracking; model manager page | Done (cost is left empty when a price is unknown) |
+| Per-person API keys page, keys encrypted, never shown again | Done |
 
-Claude via the official `anthropic` SDK; Gemini via the official `google-genai` SDK with Google
-Search grounding; router (auto / Claude-only / Gemini-only); fallback with backoff; usage, latency
-and cost tracking into `model_usage`; conversation API; model manager dashboard.
-Model identifiers will be read from configuration and checked against each provider's model list
-at startup, not hardcoded.
+## Phase 3: Personality and memory
 
-**Needs:** `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`. Without them, providers report "not configured"
-and automated tests use recorded/mocked responses only. Real-API tests are a separate, opt-in suite.
+| Item | Status |
+|---|---|
+| Persona sliders and assistant name applied to every provider | Done |
+| Long-term memory: embeddings, recall, dedup, importance, expiry, approve/edit/delete | Done, untested live (embeddings mocked) |
+| Optional two-way Obsidian vault sync | Done (real files on disk) |
 
-## Phase 3: Personality and memory (Not started)
+## Phase 4: Voice
 
-Central personality engine (adjustable humour, formality, friendliness, assertiveness, length,
-style) applied to every provider; conversation context; long-term memory with embeddings,
-semantic retrieval, dedup, importance, expiry, edit/delete UI.
+| Item | Status |
+|---|---|
+| Free local voice: Piper TTS and faster-whisper STT (`local-voice` extra) | Done, untested live (model download blocked here) |
+| OpenAI, Gemini and ElevenLabs voice adapters | Done, untested live |
+| Browser speech fallback, voice picker showing only real voices, gender filter | Done |
+| Custom voice packs (Piper `.onnx` + `.json`) upload | Done |
+| Barge-in, sentence streaming, device selection | Done in the browser; not tried with a real microphone |
 
-**Needs:** an embedding provider key (Gemini or OpenAI).
+## Phase 5: Wake word
 
-## Phase 4: Voice (Not started)
+| Item | Status |
+|---|---|
+| openWakeWord in the browser and desktop shell; server hosts the models | Done; feature pipeline matches the Python package numerically |
+| Detection on real speech | Untested (no microphone here) |
+| "Hey MIRA" or "Hey &lt;name&gt;" | Needs a custom openWakeWord model (free to train). The pre-trained models are CC BY-NC-SA 4.0, non-commercial only. |
+| Wake word on phones | Not built, on purpose (battery and OS limits). Use the Talk button. |
 
-Provider abstraction for STT/TTS/speech-to-speech; evaluate Gemini Live and OpenAI Realtime;
-streaming, VAD, barge-in, device selection, voice picker showing only voices the provider offers.
+## Phase 6: Computer control
 
-**Needs:** `GEMINI_API_KEY` and/or `OPENAI_API_KEY`. Verifying audio quality and interruption
-needs a real machine with a microphone.
+| Item | Status |
+|---|---|
+| Task engine: Claude tool loop, risk tiers, approvals, step log, idempotency | Done (Claude scripted in tests; untested with live Claude) |
+| Desktop agent: allowlisted folders and apps, outbound WebSocket | Done, run for real on Linux; untested on Windows |
+| Tauri desktop shell: tray, hotkey, autostart, no IPC for the remote site | Done, run for real on Linux; Windows build untested (CI job builds it) |
+| Reading web pages on the PC with headless Chromium (`browser` extra) | Done, untested on Windows |
+| Clicking and filling in web forms | Not built |
 
-## Phase 5: Wake word (Not started)
+## Phase 7: Productivity integrations
 
-Picovoice Porcupine locally on each device; custom "Hey MIRA" keyword; hands-free mode; clear
-messaging where the OS prevents background listening (iOS in particular).
+| Item | Status |
+|---|---|
+| Reminders with repeats, DST-safe, alerts on every device, missed-while-offline | Done, run for real in the browser |
+| Google and Microsoft sign-in with each person's own free OAuth app (PKCE) | Done, untested live (no Google or Microsoft account here) |
+| Calendar and email task tools; sending email always asks first | Done, untested live |
+| Documents | Not built separately; the desktop agent's file tools cover local documents |
+| Password reset by email | Not built (needs an email service) |
 
-**Needs:** `PICOVOICE_ACCESS_KEY` and a custom "Hey MIRA" keyword file trained in the Picovoice
-console for each target platform.
+## Phase 8: Mobile
 
-## Phase 6: Computer control (Not started)
+| Item | Status |
+|---|---|
+| Expo app: Talk, Chat, Tasks with approvals, Reminders, Settings | Done; TypeScript, tests and Android/iOS bundles pass |
+| Tokens in the OS keychain, live sync over the WebSocket | Done |
+| Reminders as local notifications (work offline and with the app closed) | Done, untested on a device |
+| Running on a real phone or simulator | Untested (no device here) |
 
-Tauri desktop app; Windows local agent; allowlisted tools (apps, files, Playwright browser), permission tiers, approval workflow, execution log, result verification, idempotency.
+## Phase 9: Testing and deployment
 
-**Needs:** a Windows machine to build and test on.
+| Item | Status |
+|---|---|
+| CI: backend, web, agent (Linux and Windows), phone, Windows desktop build, Docker image | Written; has not run yet because there is no GitHub repository |
+| Docker image (API + web app on one port) and compose file | Done: built, started, migrated and signed in through Chromium |
+| Security review | Done for the controls in [SECURITY.md](SECURITY.md); no external penetration test |
+| Performance testing | Not done beyond the low-CPU choices (lazy-loaded local models, idle unload) |
 
-## Phase 7: Productivity integrations (Not started)
+## What would most improve confidence next
 
-Calendar, email, reminders, documents; Google and Microsoft OAuth with credentials encrypted in
-`integrations`.
-
-**Needs:** OAuth client IDs for Google Cloud and/or Microsoft Entra.
-
-## Phase 8: Mobile (Not started)
-
-Expo / React Native app for Android and iOS with shared auth and sync.
-
-**Needs:** Android device or emulator; for iOS, a Mac with Xcode and an Apple developer account.
-
-## Phase 9: Testing and deployment (Not started)
-
-Security testing, performance testing, production deployment guide.
+1. Add real keys (Claude, Gemini) and try chat, memory and a task end to end.
+2. Build the Windows desktop app and agent on a Windows PC (or let the CI job do it).
+3. Install the phone app on a real device with Expo Go and try a reminder with the app closed.
+4. Connect a real Google or Microsoft account with your own OAuth app.
+5. Train a free custom openWakeWord model for your assistant's name.

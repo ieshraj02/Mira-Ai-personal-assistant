@@ -12,6 +12,7 @@ dist/
 .env
 .env.*
 !.env.example
+!.env.docker.example
 # OS / editors
 .DS_Store
 .vscode/

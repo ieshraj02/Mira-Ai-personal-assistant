@@ -31,6 +31,7 @@ from app.reminders.service import ReminderRuntime
 from app.tasks.agents import AgentHub
 from app.tasks.engine import TaskEngine
 from app.voice.local import LocalVoice
+from app.web import mount_web
 
 log = logging.getLogger("mira")
 
@@ -131,4 +132,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(reminders.router, prefix=api)
     app.include_router(voice.router, prefix=api)
     app.include_router(ws.router, prefix=api)
+    if settings.web_dir and not mount_web(app, settings.web_dir):
+        log.warning("MIRA_WEB_DIR=%s has no index.html; not serving the web app", settings.web_dir)
     return app

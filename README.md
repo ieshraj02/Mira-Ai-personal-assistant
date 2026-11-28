@@ -1,74 +1,97 @@
 # MIRA
 
-A voice-first personal AI assistant with its own personality, persistent memory, multi-model
-intelligence (Claude + Gemini) and permissioned task execution, across Windows, Android and iOS.
+A voice-first personal AI assistant with its own personality, long-term memory, Claude and Gemini
+behind one router, and tasks that act on your PC, calendar and email, always asking before
+anything consequential. Runs on your own server, used from the browser, a Windows desktop app,
+and Android or iOS.
 
-**Status: Phase 1 (Foundation) complete.** The backend, database schema, authentication,
-realtime channel and web UI shell run and are tested. AI providers, voice, wake word, desktop
-agent and mobile apps are later phases; see [docs/ROADMAP.md](docs/ROADMAP.md) for exactly what
-works today and what each phase needs.
+Everything is free and self-hosted except the AI APIs, and each person brings their own keys.
+Gemini alone is enough for chat and voice; tasks need a Claude key.
 
-## Repository layout
+> **Status:** all nine phases are built and tested with mocks and real local services. Several
+> parts have never run against the real thing (live AI keys, Windows, a phone, a Google or
+> Microsoft account). [docs/ROADMAP.md](docs/ROADMAP.md) lists exactly what is verified.
 
-```
-backend/    FastAPI + SQLAlchemy 2 (async) + Alembic + PostgreSQL/pgvector
-frontend/   React + TypeScript + Vite + Tailwind (shared by web and, later, the Tauri desktop app)
-docs/       Architecture, security, roadmap, troubleshooting
-desktop/    (Phase 6) Tauri shell + Windows local agent
-mobile/     (Phase 8) Expo / React Native app
-```
+## What's in the box
 
-## Prerequisites
+| Part | Folder | What it is |
+|---|---|---|
+| Server | `backend/` | FastAPI + PostgreSQL/pgvector. Chat, memory, voice, tasks, reminders, integrations. Serves the web app too. |
+| Web app | `frontend/` | React. Conversations, memory, tasks, reminders, connected services, model manager, API keys, assistant settings, voices. |
+| Desktop app | `desktop/` | Tauri 2 shell for Windows: tray icon, Ctrl+Shift+Space to talk, start at login. |
+| Desktop agent | `agent/` | Small Python program on your PC that lets tasks open apps and work with files in folders you allow. |
+| Phone app | `mobile/` | Expo app for Android and iOS: talk, chat, approve tasks, reminders. |
 
-- Python 3.12+ and [uv](https://docs.astral.sh/uv/getting-started/installation/)
-- Node.js 22+
-- Docker Desktop (for PostgreSQL with pgvector), or your own PostgreSQL 16 with pgvector installed
+Free local building blocks: Piper (speech), faster-whisper (speech to text), openWakeWord (wake
+word), Obsidian (optional memory vault).
 
-## Quick start
+## Run it with Docker (recommended)
 
 ```bash
-# 1. Database (PostgreSQL 16 + pgvector, plus an empty mira_test database for the test suite)
-docker compose up -d db
+cp .env.docker.example .env     # fill in the two secrets; commands are in the file
+docker compose up -d
+```
 
-# 2. Backend
+Open http://localhost:8000, create an account, then add your Gemini and/or Claude key on the API
+keys page. To use MIRA from other devices, set `MIRA_PUBLIC_URL` to the address they will use,
+and put it behind HTTPS for anything outside your home network.
+
+Optional free local voice (bigger image): set `MIRA_EXTRAS=local-voice` in `.env`, then
+`docker compose build && docker compose up -d`.
+
+Then, if you want them:
+
+- **Windows desktop app:** see [desktop/README.md](desktop/README.md).
+- **Let tasks use your PC:** see [agent/README.md](agent/README.md).
+- **Phone:** see [mobile/README.md](mobile/README.md).
+- **Wake word:** `docker compose exec mira python -m app.cli fetch-wake-models`, then turn it on in
+  Settings.
+- **Calendar and email:** Connected services page; it walks you through creating your own free
+  Google or Microsoft app.
+
+## Develop
+
+Prerequisites: Python 3.12+ with [uv](https://docs.astral.sh/uv/), Node.js 22+, Docker (or your
+own PostgreSQL 16 with pgvector).
+
+```bash
+docker compose up -d db                  # database only (also creates mira_test)
+
 cd backend
-cp .env.example .env          # Windows PowerShell: Copy-Item .env.example .env
-# Fill MIRA_JWT_SECRET and MIRA_SECRET_ENCRYPTION_KEY in .env (commands are in the file)
-uv sync
+cp .env.example .env                     # fill in the two secrets
+uv sync                                  # add --extra local-voice for Piper + Whisper
 uv run alembic upgrade head
 uv run uvicorn app.asgi:app --reload --port 8000
 
-# 3. Frontend (new terminal)
-cd frontend
+cd frontend                              # new terminal
 npm install
-npm run dev                   # http://localhost:5173
+npm run dev                              # http://localhost:5173, proxies /api to :8000
 ```
-
-Open http://localhost:5173, create an account, and the home screen shows the realtime link,
-database and vector store status. The Vite dev server proxies `/api` (REST and WebSocket) to the
-backend on port 8000. API docs are at http://localhost:8000/docs.
 
 ## Tests
 
 ```bash
-cd backend && uv run pytest        # needs the database from step 1 (uses the mira_test DB)
+cd backend  && uv run pytest             # real PostgreSQL + pgvector (mira_test database)
 cd frontend && npm test
+cd agent    && uv run pytest
+cd mobile   && npm run typecheck && npm test && npm run bundle-check
 ```
 
-Backend tests run against a real PostgreSQL with pgvector, not mocks: they migrate the test
-database with Alembic, then exercise the API. Point them elsewhere with
-`MIRA_TEST_DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/dbname`. CI runs both suites
+CI runs all of these, builds the Windows desktop installer and the Docker image
 (`.github/workflows/ci.yml`).
 
 ## Maintenance
 
 ```bash
-cd backend && uv run python -m app.cli purge   # apply retention policies; schedule daily
+docker compose exec mira python -m app.cli purge   # retention policies; schedule daily
 ```
+
+Back up the database volume and `MIRA_SECRET_ENCRYPTION_KEY`. Without that key, stored API keys
+and account sign-ins can't be decrypted.
 
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
-- [Roadmap and feature status](docs/ROADMAP.md), including required credentials per phase
+- [Roadmap and what's verified](docs/ROADMAP.md)
 - [Security](docs/SECURITY.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md)

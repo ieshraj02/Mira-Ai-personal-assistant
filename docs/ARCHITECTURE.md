@@ -3,54 +3,83 @@
 ## Overview
 
 ```
- Windows (Tauri)      Android / iOS (Expo)      Browser
-        \                   |                    /
-         \   REST /api/v1 + authenticated WebSocket /api/v1/ws
-          \                 |                  /
-           +------------- FastAPI backend ----+
-           |  auth · devices · audit          |  Phase 1
-           |  router · providers (Claude,     |  Phase 2
-           |    Gemini, …) · usage tracking   |
-           |  personality · memory (pgvector) |  Phase 3
-           |  voice provider abstraction      |  Phase 4
-           |  tool registry · approvals       |  Phase 6
-           +----------------+-----------------+
-                            |
-                PostgreSQL 16 + pgvector  (Redis added when >1 backend worker)
+ Windows (Tauri shell)     Android / iOS (Expo app)      Browser
+          \                        |                       /
+           \   REST /api/v1  +  authenticated WebSocket /api/v1/ws
+            \                      |                     /
+             +---------- MIRA server (FastAPI) ---------+
+             |  auth · devices · audit · per-user keys  |
+             |  router + providers (Claude, Gemini)     |
+             |  personality · memory (pgvector, vault)  |
+             |  voice (Piper/Whisper local, OpenAI,     |
+             |    Gemini, ElevenLabs, voice packs)      |
+             |  task engine · tools · approvals         |
+             |  reminders · Google/Microsoft accounts   |
+             |  built web app (served from /)           |
+             +-------------------+----------------------+
+                                 |
+                      PostgreSQL 16 + pgvector
 
- Windows local agent (Phase 6): runs on the user's PC, connects *out* to the backend over the
- WebSocket, and executes only allowlisted, permission-checked tools. Wake-word detection runs
- locally on each device (Phase 5); audio is not streamed until the wake word fires.
+ Desktop agent (agent/): runs on the user's PC, connects OUT to the server over the WebSocket and
+ runs only allowlisted tools (folders and apps the user chose). Wake word (openWakeWord) runs in
+ the browser or desktop app; audio is not sent anywhere until it fires.
 ```
 
-The backend is the single source of truth. Clients hold no state that isn't synced through it, so
-conversations, memory and settings follow the user across devices.
+The server is the single source of truth. Clients keep nothing that isn't synced through it, so
+conversations, memory, tasks, reminders and settings follow the person across devices. Every
+change is announced on the WebSocket as `{"type":"sync","entity":…}` so other open clients
+refresh live.
+
+In production one process serves both the API (`/api/v1`) and the built web app (everything
+else, via `MIRA_WEB_DIR`), so the browser, desktop shell and phone all use a single address.
 
 ## Backend modules (`backend/app`)
 
 | Module | Responsibility |
 |---|---|
-| `core/config.py` | Typed settings from `MIRA_*` env vars; refuses to start with missing/weak secrets |
-| `core/security.py` | Argon2id password hashing, JWT access tokens, opaque refresh tokens |
-| `core/crypto.py` | `SecretBox` (Fernet) for third-party credentials at rest |
-| `core/ratelimit.py` | Sliding-window limiter for auth endpoints (in-process; Redis later) |
-| `models/` | SQLAlchemy models for every table in the spec, plus `refresh_tokens` |
-| `services/auth.py` | Register, login, refresh rotation with reuse detection, logout, device revocation |
-| `services/audit.py` | Audit events written in the same transaction as the action |
-| `services/retention.py` | Retention policies (`python -m app.cli purge`) |
-| `api/routes/` | `health`, `auth`, `me` (account, devices, audit), `ws` (realtime) |
+| `core/` | Settings (`MIRA_*`), password hashing and tokens, Fernet `SecretBox`, rate limiter |
+| `services/keys.py` | Each person's own AI keys, encrypted at rest, never returned after saving |
+| `services/capabilities.py` | What works right now for this person (chat, tasks, voice, memory, …) and why not |
+| `ai/` | Claude and Gemini providers behind one interface, router (auto / Claude / Gemini), fallback with backoff, usage and cost tracking (`pricing.py`, null when unknown) |
+| `personality/engine.py` | One system prompt built from the person's persona sliders and assistant name, applied to every provider |
+| `memory/` | Embeddings, recall, dedup, approval queue, optional two-way Obsidian vault sync |
+| `voice/` | STT/TTS provider adapters, local Piper + faster-whisper, voice packs, sentence streaming, wake-word model hosting |
+| `tasks/` | Task engine (Claude tool loop), tool registry with risk tiers, approvals, desktop agent hub |
+| `reminders/` | Reminders stored in UTC with the IANA zone; DST-safe repeats; a background loop fires them |
+| `integrations/` | Google and Microsoft OAuth (each person's own app, PKCE), Calendar and Mail adapters |
+| `web.py` | Serves the built web app with client-side route fallback |
+| `api/routes/` | `health`, `auth`, `me`, `assistant` (chat, settings, keys), `memory`, `voice`, `tasks`, `reminders`, `integrations`, `ws` |
 
-Planned modules, each behind an interface so implementations can be swapped:
-`providers/` (one adapter per AI vendor), `router/` (model selection), `personality/` (central
-system-prompt composition applied to every provider), `memory/` (embedding + retrieval),
-`voice/` (STT/TTS/speech-to-speech adapters), `tools/` (registry, permissions, approvals,
-execution log).
+## Task engine and permissions
+
+A task is a Claude tool-use loop. Each tool declares a risk tier, enforced on the server:
+
+| Tier | Examples | Asks first? |
+|---|---|---|
+| read | list files, read calendar, read email, recall memory | never |
+| write | open an app or link, save a memory, create a reminder or event, draft an email | only if the person turns on "ask before every action" |
+| consequential | write, move or delete a file, send an email | always |
+
+Tool output that comes from outside (web pages, email bodies, file contents) is wrapped as
+untrusted data before the model sees it, and can never grant permissions. Steps are logged with
+their arguments and results, and a task's idempotency key stops duplicate runs.
+
+## Clients
+
+- **Web** (`frontend/`): React + Vite + Tailwind. The refresh token is in localStorage (web only).
+- **Desktop** (`desktop/`): a Tauri 2 shell that loads the person's server address. Tray icon,
+  Ctrl+Shift+Space to talk, start at login, single instance. The remote site gets no Tauri IPC;
+  the hotkey reaches it only as a DOM event (`mira:talk`).
+- **Desktop agent** (`agent/`): Python, outbound WebSocket only, allowlisted folders and apps.
+- **Phone** (`mobile/`): Expo / React Native. Tokens in the OS keychain (expo-secure-store),
+  reminders as local notifications, speech-to-text on the server, speech on the device.
 
 ## Database
 
-One Alembic migration (`0001`) creates all tables from the spec: `users`, `devices`,
+Migration `0001` creates all tables from the spec: `users`, `devices`,
 `conversations`, `messages`, `memories`, `tasks`, `approvals`, `integrations`, `audit_events`,
-`model_usage`, plus `refresh_tokens`.
+`model_usage`, plus `refresh_tokens`. `0002` adds assistant settings and API keys, `0003` task steps, `0004`
+reminders and integration details.
 
 Design choices beyond the spec's column list:
 
@@ -62,8 +91,8 @@ Design choices beyond the spec's column list:
   without a completion time, nor "requested" with one.
 - `tasks.idempotency_key` with a per-user unique partial index for duplicate-execution protection.
 - `memories.embedding` is `vector(1536)` with an HNSW cosine index. 1536 works with both Gemini
-  embeddings (configurable output dimensionality) and OpenAI `text-embedding-3-small`. The
-  embedding provider is chosen and verified in Phase 3; changing the dimension needs a migration.
+  embeddings (configurable output dimensionality) and OpenAI `text-embedding-3-small`. Changing
+  the dimension needs a migration.
 - `model_usage.estimated_cost` is nullable: when pricing for a model is unknown it stays null
   rather than being guessed.
 - `devices.revoked_at` and `refresh_tokens` support per-device sign-out.
@@ -81,13 +110,3 @@ Design choices beyond the spec's column list:
    still has a live token, which covers two tabs refreshing at once.
 4. WebSocket clients connect to `/api/v1/ws` and send `{"type":"auth","token":…}` as the first
    frame (tokens never go in URLs). Close code 4401 means re-authenticate.
-
-## Frontend (`frontend/src`)
-
-- `lib/api.ts`: typed client; access token in memory, refresh token behind a `TokenStore`
-  interface (localStorage on web; OS keychain on desktop/mobile later); single-flight refresh.
-- `lib/realtime.ts`: WebSocket with exponential backoff and jitter, heartbeat, re-auth on 4401.
-- `components/Orb.tsx`: the assistant presence, driven by the seven assistant states from the
-  spec. Audio level input is wired for Phase 4.
-- Navigation shows sections from later phases as disabled with their phase number, rather than as
-  links to empty screens.

@@ -1,14 +1,20 @@
-# Local infrastructure for MIRA development.
-#   docker compose up -d db
+# MIRA on one machine: PostgreSQL with pgvector plus the MIRA server (API + web app).
+#
+#   cp .env.docker.example .env      # then fill in the two secrets
+#   docker compose up -d
+#   open http://localhost:8000
+#
+# For development you can run only the database: docker compose up -d db
 services:
   db:
     image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: mira
-      POSTGRES_PASSWORD: mira
+      POSTGRES_PASSWORD: ${MIRA_DB_PASSWORD:-mira}
       POSTGRES_DB: mira
     ports:
-      - "5432:5432"
+      # Bound to this machine only. Remove the line entirely if nothing outside Docker needs it.
+      - "127.0.0.1:${MIRA_DB_PORT:-5432}:5432"
     volumes:
       - mira-db:/var/lib/postgresql/data
       - ./backend/scripts/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
@@ -16,6 +22,27 @@ services:
       test: ["CMD-SHELL", "pg_isready -U mira"]
       interval: 5s
       retries: 10
+    restart: unless-stopped
+
+  mira:
+    build:
+      context: .
+      args:
+        MIRA_EXTRAS: ${MIRA_EXTRAS:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MIRA_DATABASE_URL: postgresql+asyncpg://mira:${MIRA_DB_PASSWORD:-mira}@db:5432/mira
+    ports:
+      - "${MIRA_PORT:-8000}:8000"
+    volumes:
+      - mira-data:/data
+    restart: unless-stopped
 
 volumes:
   mira-db:
+  mira-data:

@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     # Address people open MIRA at (the web app; the API is under /api on the same origin).
     # OAuth redirect URIs are built from it: <public_url>/api/v1/integrations/<provider>/callback
     public_url: str = "http://localhost:5173"
+    # Built web app (frontend/dist) to serve from this process. Empty: API only.
+    web_dir: str = ""
     # How often due reminders are checked, in seconds.
     reminder_check_seconds: int = 15
 
