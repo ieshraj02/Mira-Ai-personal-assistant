@@ -107,6 +107,14 @@ fn toggle_hands_free(app: &AppHandle) {
     }
 }
 
+/// True when a MIRA server answers on this PC (the one-click Windows installer runs one on
+/// port 8000), so the setup page can connect without asking.
+#[tauri::command]
+fn probe_local() -> bool {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], 8000));
+    std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(300)).is_ok()
+}
+
 #[tauri::command]
 fn get_server(app: AppHandle) -> Option<String> {
     load_config(&app).server
@@ -218,7 +226,11 @@ pub fn run() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![get_server, set_server])
+        .invoke_handler(tauri::generate_handler![
+            get_server,
+            set_server,
+            probe_local
+        ])
         .setup(move |app| {
             let handle = app.handle().clone();
             if let Err(e) = handle.global_shortcut().register(talk_shortcut) {

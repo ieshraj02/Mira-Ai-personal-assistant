@@ -1,0 +1,100 @@
+name: Windows installer
+
+# Builds MIRA-Setup.exe, installs it on a clean Windows runner and checks that MIRA starts.
+# Pushing a tag like v0.2.0 also publishes it as a GitHub Release, which the README's Download
+# button points to. Run it by hand from the Actions tab to build without publishing.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version number for the installer (e.g. 0.2.0)"
+        required: false
+        default: "0.0.0-dev"
+
+permissions:
+  contents: write
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Version
+        id: v
+        shell: pwsh
+        run: |
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '${{ inputs.version }}' }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Build web app
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Assemble bundle
+        shell: pwsh
+        run: ./installer/windows/build.ps1
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=${{ steps.v.outputs.version }}" installer/windows/mira.iss
+          if ($LASTEXITCODE) { throw 'installer build failed' }
+          Get-Item build/MIRA-Setup.exe | Format-List Name, Length
+
+      - name: Install and start MIRA (smoke test)
+        shell: pwsh
+        run: |
+          $p = Start-Process build/MIRA-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=""','/LOG=build\install.log' -Wait -PassThru
+          if ($p.ExitCode) { throw "setup exited with $($p.ExitCode)" }
+          $ok = $false
+          foreach ($i in 1..90) {
+            try { $r = Invoke-RestMethod http://127.0.0.1:8000/api/v1/health/ready -TimeoutSec 3; if ($r.status -eq 'ok') { $ok = $true; break } } catch {}
+            Start-Sleep 2
+          }
+          Get-Content "$env:LOCALAPPDATA\MIRA\logs\launcher.log" -ErrorAction SilentlyContinue
+          if (-not $ok) {
+            Get-Content "$env:LOCALAPPDATA\MIRA\logs\server.log" -Tail 80 -ErrorAction SilentlyContinue
+            Get-Content "$env:LOCALAPPDATA\MIRA\logs\postgres.log" -Tail 40 -ErrorAction SilentlyContinue
+            throw 'MIRA did not start'
+          }
+          $r | ConvertTo-Json -Depth 5
+          $body = @{ username = 'smoke'; email = 'smoke@example.com'; password = 'correct horse battery' } | ConvertTo-Json
+          $tok = Invoke-RestMethod http://127.0.0.1:8000/api/v1/auth/register -Method Post -ContentType 'application/json' -Body $body
+          $caps = Invoke-RestMethod http://127.0.0.1:8000/api/v1/capabilities -Headers @{ Authorization = "Bearer $($tok.access_token)" }
+          $caps | Format-Table id, available, reason -AutoSize | Out-String -Width 200
+          $page = Invoke-WebRequest http://127.0.0.1:8000/ -UseBasicParsing
+          if ($page.Content -notmatch '<div id="root">') { throw 'web app not served' }
+          & "$env:LOCALAPPDATA\Programs\MIRA\python\python.exe" "$env:LOCALAPPDATA\Programs\MIRA\launcher.py" stop
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MIRA-Setup
+          path: build/MIRA-Setup.exe
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = @"
+          **Download MIRA-Setup.exe below and double-click it.** No coding, Docker or API keys needed.
+
+          - Installs for your Windows account only (no admin prompt) and starts MIRA.
+          - The first start downloads free voice and AI models in the background, so give it a few minutes.
+          - Windows may show "Windows protected your PC" because the installer isn't code-signed yet: choose **More info**, then **Run anyway**.
+          "@
+          gh release create $env:GITHUB_REF_NAME build/MIRA-Setup.exe --title "MIRA $env:GITHUB_REF_NAME" --notes $notes
