@@ -113,11 +113,12 @@ class Orchestrator:
         await emit({"type": "route", **_route_public(decision)})
 
         history = await self._history(session, conv.id)
-        memories = (
-            await self.memory_hook(session, user_id, text)
-            if self.memory_hook and prefs.privacy.memory_enabled
-            else []
-        )
+        memories: list[str] = []
+        if self.memory_hook and prefs.privacy.memory_enabled:
+            try:
+                memories = await self.memory_hook(session, user_id, text)
+            except Exception:  # noqa: BLE001 - answer without memories rather than fail
+                await session.rollback()
         system = compose(
             prefs.assistant_name,
             prefs.persona,

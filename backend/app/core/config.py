@@ -1,6 +1,7 @@
 """Application settings, loaded from environment variables (prefix MIRA_) or a .env file."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
@@ -51,6 +52,10 @@ class Settings(BaseSettings):
 
     # Where uploaded voice packs and wake-word files are stored.
     data_dir: str = "./data"
+    # Folders users may point their Obsidian vault at (comma-separated). Empty: <data_dir>/vaults.
+    vault_roots: str = ""
+    # How often to check vaults for edits made in Obsidian. 0 disables the background check.
+    vault_sync_seconds: int = 30
 
     # Embedding dimension used by the memories.embedding column (fixed by migration 0001).
     embedding_dimensions: int = 1536
@@ -61,6 +66,11 @@ class Settings(BaseSettings):
         if not v.startswith("postgresql+asyncpg://"):
             raise ValueError("MIRA_DATABASE_URL must start with postgresql+asyncpg://")
         return v
+
+    @property
+    def vault_root_list(self) -> list[Path]:
+        roots = [r.strip() for r in self.vault_roots.split(",") if r.strip()]
+        return [Path(r) for r in roots] or [Path(self.data_dir) / "vaults"]
 
     @property
     def cors_origin_list(self) -> list[str]:

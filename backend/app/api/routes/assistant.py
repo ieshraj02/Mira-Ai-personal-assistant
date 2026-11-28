@@ -10,6 +10,7 @@ from sqlalchemy import delete, select
 from app.ai.orchestrator import ChatError
 from app.api.deps import PrincipalDep, SessionDep
 from app.core.crypto import SecretBox
+from app.memory.vault import VaultError
 from app.models import Conversation, Message
 from app.models.settings import KEY_PROVIDERS
 from app.schemas.settings import Capability, KeyIn, KeyOut, SettingsOut, SettingsPatch
@@ -37,7 +38,17 @@ async def get_settings(principal: PrincipalDep, session: SessionDep):
 async def patch_settings(
     body: SettingsPatch, request: Request, principal: PrincipalDep, session: SessionDep
 ):
+    if body.privacy is not None and body.privacy.vault_enabled:
+        try:
+            directory = request.app.state.memory.vault_dir(
+                body.privacy.vault_path, principal.user.id
+            )
+        except VaultError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        body.privacy.vault_path = str(directory) if body.privacy.vault_path else None
     out = await settings_service.update(session, principal.user.id, body)
+    if out.privacy.vault_enabled:
+        request.app.state.memory.notify(principal.user.id)
     await request.app.state.hub.publish(principal.user.id, {"type": "sync", "entity": "settings"})
     return out
 

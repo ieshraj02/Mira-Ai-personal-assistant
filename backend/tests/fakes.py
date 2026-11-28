@@ -25,7 +25,9 @@ class FakeProvider:
 
     async def stream(self, req: GenerateRequest):
         self.factory.calls.append((self.name, req))
-        script = self.factory.scripts.get(self.name, Script())
+        script = (self.factory.script_for and self.factory.script_for(self.name, req)) or (
+            self.factory.scripts.get(self.name, Script())
+        )
         if script.error and script.error_after_chars == 0:
             raise ProviderError(self.name, script.error, f"{script.error} (scripted)")
         sent = ""
@@ -50,6 +52,8 @@ class FakeProvider:
 class FakeFactory:
     def __init__(self) -> None:
         self.scripts: dict[str, Script] = {}
+        # Optional per-request override, e.g. to answer memory-extraction calls differently.
+        self.script_for = None
         self.calls: list[tuple[str, GenerateRequest]] = []
         self.models = {
             "anthropic": ["claude-opus-5-5", "claude-sonnet-5-5"],

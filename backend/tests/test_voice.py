@@ -9,8 +9,8 @@ from sqlalchemy import select
 
 from app.models import AuditEvent
 from app.voice.packs import PackError, import_pack, parse_manifest
-from app.voice.service import Audio, pcm_to_wav
 from app.voice.sentences import split_sentences
+from app.voice.service import Audio, pcm_to_wav
 from tests.conftest import add_key, bearer
 
 API = "/api/v1"
@@ -130,7 +130,9 @@ async def test_pack_import_and_local_synthesis(client, registered, voice_calls, 
     assert not any((tmp_path / "voicepacks").rglob("*.onnx"))
 
 
-async def test_real_person_voice_requires_consent(client, registered, voice_calls, app, tmp_path, db):
+async def test_real_person_voice_requires_consent(
+    client, registered, voice_calls, app, tmp_path, db
+):
     app.state.settings.data_dir = str(tmp_path)
     clone = {
         "format": "mira-voice-pack/1",
@@ -169,7 +171,9 @@ async def test_voice_lists_only_configured_providers(client, registered, fake):
     gem = {x["id"]: x for x in v["providers"]["gemini"]["voices"]}
     assert gem["Sulafat"]["description"] == "Warm" and gem["Sulafat"]["gender"] == "unknown"
     oa = [x["id"] for x in v["providers"]["openai"]["voices"]]
-    assert "marin" in oa and all(x["gender"] == "unknown" for x in v["providers"]["openai"]["voices"])
+    assert "marin" in oa and all(
+        x["gender"] == "unknown" for x in v["providers"]["openai"]["voices"]
+    )
     assert {s["label"] for s in v["styles"]} >= {"Warm and Natural", "Clear and Energetic"}
 
 
@@ -213,7 +217,9 @@ async def test_wake_word_files_and_access_key(client, registered, fake, db):
     assert r.status_code == 201
     r = await client.get(f"{API}/wake/keywords/web/file", headers=bearer(registered))
     assert r.content == b"\x01" * 2000
-    assert (await client.get(f"{API}/wake/access-key", headers=bearer(registered))).status_code == 404
+    assert (
+        await client.get(f"{API}/wake/access-key", headers=bearer(registered))
+    ).status_code == 404
     await add_key(client, registered, "picovoice", "pv-access-key-1")
     r = await client.get(f"{API}/wake/access-key", headers=bearer(registered))
     assert r.json() == {"access_key": "pv-access-key-1"}
@@ -230,4 +236,8 @@ async def test_wake_word_files_and_access_key(client, registered, fake, db):
 
 
 def test_sentence_split_helper():
-    assert split_sentences("Hello there. How are you? Fine") == ["Hello there.", "How are you?", "Fine"]
+    assert split_sentences("Hello there. How are you? Fine") == [
+        "Hello there.",
+        "How are you?",
+        "Fine",
+    ]

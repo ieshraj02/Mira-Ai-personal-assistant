@@ -19,6 +19,10 @@ class Memory(Base):
     __table_args__ = (
         CheckConstraint(f"category IN {MEMORY_CATEGORIES}", name="category_valid"),
         CheckConstraint("importance >= 0 AND importance <= 1", name="importance_range"),
+        CheckConstraint("status IN ('active', 'pending')", name="status_valid"),
+        CheckConstraint(
+            "source IN ('explicit', 'extracted', 'manual', 'merged')", name="source_valid"
+        ),
         Index("ix_memories_user_id_category", "user_id", "category"),
         Index("ix_memories_expires_at", "expires_at", postgresql_where="expires_at IS NOT NULL"),
         Index(
@@ -43,3 +47,12 @@ class Memory(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # active: used in answers. pending: awaiting the user's approval (privacy setting).
+    status: Mapped[str] = mapped_column(String(12), nullable=False, server_default="active")
+    # explicit ("remember that…"), extracted (by the model), manual (added in the UI), merged.
+    source: Mapped[str] = mapped_column(String(12), nullable=False, server_default="manual")
+    # Embeddings from different models aren't comparable; only same-model vectors are searched.
+    embedding_model: Mapped[str | None] = mapped_column(String(100))
+    source_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="SET NULL")
+    )

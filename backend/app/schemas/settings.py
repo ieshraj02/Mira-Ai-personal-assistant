@@ -62,6 +62,9 @@ class PrivacyPrefs(BaseModel):
     memory_enabled: bool = True
     # Ask before saving a new long-term memory instead of saving automatically.
     confirm_memories: bool = False
+    # Optional Obsidian vault: memories are also kept as editable Markdown notes.
+    vault_enabled: bool = False
+    vault_path: str | None = Field(None, max_length=500)
 
 
 _NAME_RE = re.compile(r"^[\w][\w .'-]{0,38}[\w.]$|^\w$", re.UNICODE)

@@ -9,10 +9,11 @@ from fastapi.responses import JSONResponse
 
 from app.ai.factory import ProviderFactory
 from app.ai.orchestrator import Orchestrator
-from app.api.routes import assistant, auth, health, me, voice, ws
+from app.api.routes import assistant, auth, health, me, memory, voice, ws
 from app.core.config import Settings, get_settings
 from app.core.ratelimit import SlidingWindowLimiter
 from app.db.session import make_engine, make_sessionmaker
+from app.memory.runtime import MemoryRuntime
 
 log = logging.getLogger("mira")
 
@@ -25,7 +26,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         app.state.engine = make_engine(settings)
         app.state.sessionmaker = make_sessionmaker(app.state.engine)
+        app.state.memory.sessionmaker = app.state.sessionmaker
+        app.state.memory.start_polling()
         yield
+        await app.state.memory.stop()
         await app.state.engine.dispose()
 
     app = FastAPI(title="MIRA API", version="0.1.0", lifespan=lifespan)
@@ -34,7 +38,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.log = log
     app.state.hub = ws.Hub()
     app.state.providers = ProviderFactory()
-    app.state.orchestrator = Orchestrator(settings, app.state.providers)
+    app.state.memory = MemoryRuntime(settings, lambda: app.state.orchestrator.factory)
+    app.state.orchestrator = Orchestrator(
+        settings,
+        app.state.providers,
+        memory_hook=app.state.memory.recall_hook,
+        after_turn=app.state.memory.after_turn,
+    )
     app.state.voice = voice.VoiceFactory()
 
     app.add_middleware(
@@ -72,6 +82,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth.router, prefix=api)
     app.include_router(me.router, prefix=api)
     app.include_router(assistant.router, prefix=api)
+    app.include_router(memory.router, prefix=api)
     app.include_router(voice.router, prefix=api)
     app.include_router(ws.router, prefix=api)
     return app
