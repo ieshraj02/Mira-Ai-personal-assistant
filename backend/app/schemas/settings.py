@@ -63,6 +63,8 @@ class PrivacyPrefs(BaseModel):
     memory_enabled: bool = True
     # Ask before saving a new long-term memory instead of saving automatically.
     confirm_memories: bool = False
+    # Tasks: ask before every action that changes something, not only file changes.
+    confirm_all_actions: bool = False
     # Optional Obsidian vault: memories are also kept as editable Markdown notes.
     vault_enabled: bool = False
     vault_path: str | None = Field(None, max_length=500)

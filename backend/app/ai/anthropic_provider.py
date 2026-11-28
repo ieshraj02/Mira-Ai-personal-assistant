@@ -11,6 +11,7 @@ from app.ai.types import (
     ProviderError,
     StreamEvent,
     TextDelta,
+    ToolTurn,
 )
 
 # Server-side refusal fallback (beta): when a safety classifier declines, the API retries on a
@@ -88,4 +89,45 @@ class AnthropicProvider:
                 input_tokens=final.usage.input_tokens,
                 output_tokens=final.usage.output_tokens,
             )
+        )
+
+    async def tool_turn(
+        self,
+        model: str,
+        system: str,
+        messages: list[dict],
+        tools: list[dict],
+        effort: str = "medium",
+        max_tokens: int = 16000,
+    ) -> ToolTurn:
+        """One step of a tool-using conversation. Content blocks (including thinking blocks,
+        which must be sent back unchanged) are returned as plain dicts so the transcript can be
+        stored and resumed later, e.g. after the user approves an action."""
+        for attempt in range(2):
+            try:
+                async with self.client.messages.stream(
+                    model=model,
+                    max_tokens=max_tokens,
+                    system=system,
+                    messages=messages,
+                    tools=tools,
+                    thinking={"type": "adaptive"},
+                    output_config={"effort": effort},
+                ) as stream:
+                    final = await stream.get_final_message()
+                break
+            except ValueError:
+                # Eagerly streamed tool input that the SDK couldn't parse at all: re-issue.
+                if attempt == 1:
+                    raise ProviderError(
+                        self.name, "unavailable", "Claude sent unreadable tool input"
+                    ) from None
+            except Exception as exc:  # noqa: BLE001
+                raise map_error(exc) from exc
+        return ToolTurn(
+            content=[b.model_dump(mode="json", exclude_none=True) for b in final.content],
+            stop_reason=final.stop_reason or "end_turn",
+            model=final.model,
+            input_tokens=final.usage.input_tokens,
+            output_tokens=final.usage.output_tokens,
         )

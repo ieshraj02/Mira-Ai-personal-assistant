@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -10,6 +10,16 @@ from app.db.base import Base, created_at_column
 # requested -> (awaiting_approval ->) running -> completed | failed; cancelled at any point.
 TASK_STATUSES = ("requested", "awaiting_approval", "running", "completed", "failed", "cancelled")
 APPROVAL_STATUSES = ("pending", "approved", "denied", "expired")
+STEP_STATUSES = (
+    "queued",
+    "pending_approval",
+    "running",
+    "succeeded",
+    "failed",
+    "declined",
+    "skipped",
+)
+RISK_LEVELS = ("read", "write", "consequential")
 
 
 class Task(Base):
@@ -32,8 +42,12 @@ class Task(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False, server_default="requested")
     # Client-supplied key so retries of the same request don't execute twice.
     idempotency_key: Mapped[str | None] = mapped_column(String(100))
+    # Model transcript, pending tool calls, final answer and summary (see app.tasks.engine).
     execution_result: Mapped[dict | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = created_at_column()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -62,3 +76,33 @@ class Approval(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending")
     requested_at: Mapped[datetime] = created_at_column()
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    step_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("task_steps.id", ondelete="CASCADE")
+    )
+    # Exactly what will run if approved (tool + arguments), shown to the user verbatim.
+    details: Mapped[dict | None] = mapped_column(JSONB)
+
+
+class TaskStep(Base):
+    """One tool call in a task: the execution log."""
+
+    __tablename__ = "task_steps"
+    __table_args__ = (
+        CheckConstraint(f"status IN {STEP_STATUSES}", name="status_valid"),
+        CheckConstraint(f"risk IN {RISK_LEVELS}", name="risk_valid"),
+        Index("ix_task_steps_task_id_seq", "task_id", "seq", unique=True),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False
+    )
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    tool: Mapped[str] = mapped_column(String(64), nullable=False)
+    tool_use_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    args: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    risk: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    result: Mapped[dict | None] = mapped_column(JSONB)
+    started_at: Mapped[datetime] = created_at_column()
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

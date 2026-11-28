@@ -94,3 +94,14 @@ class Provider(Protocol):
     async def list_models(self) -> list[str]:
         """Model IDs available to this key. Used to verify the key and validate model choices."""
         ...
+
+
+@dataclass
+class ToolTurn:
+    """A model response in a tool loop: content blocks as API-shaped dicts."""
+
+    content: list[dict]
+    stop_reason: str
+    model: str
+    input_tokens: int = 0
+    output_tokens: int = 0

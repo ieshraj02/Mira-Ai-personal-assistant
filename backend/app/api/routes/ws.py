@@ -12,6 +12,10 @@ Protocol (JSON text frames):
                then {"type": "done", "message": {...}} or {"type": "error", "message": ...}
                (every event carries the request_id)
        {"type": "cancel", "request_id"}                   -> stops generation ("interrupt")
+     Desktop agent (MIRA agent on the user's computer):
+       {"type": "agent.hello", "name", "tools": [...], "info": {...}} -> {"type": "agent.ready"}
+       server -> agent {"type": "agent.call", "call_id", "tool", "args"}
+       agent -> server {"type": "agent.result", "call_id", "ok", "result"? , "error"?}
   4. Server push to all of a user's devices (cross-device sync):
        {"type": "sync", "entity": "conversation"|"settings"|"memory"|"task"|..., "id": ...}
 """
@@ -27,6 +31,7 @@ from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 
 from app.ai.orchestrator import ChatError
 from app.api.deps import authenticate_token
+from app.tasks.agents import AgentConn
 
 router = APIRouter()
 
@@ -91,6 +96,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
     hub.add(user_id, ws)
     send_lock = asyncio.Lock()
     tasks: dict[str, asyncio.Task] = {}
+    agent: AgentConn | None = None
 
     async def send(event: dict) -> None:
         async with send_lock:
@@ -166,11 +172,32 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 t = tasks.get(str(m.get("request_id")))
                 if t:
                     t.cancel()
+            elif kind == "agent.hello" and agent is None:
+                tools = [str(t)[:64] for t in m.get("tools", []) if isinstance(t, str)][:50]
+                info = m.get("info") if isinstance(m.get("info"), dict) else {}
+                agent = AgentConn(
+                    user_id=user_id,
+                    device_id=principal.device_id,
+                    name=str(m.get("name") or "Computer")[:100],
+                    tools=tools,
+                    info=json.loads(json.dumps(info)[:20_000])
+                    if len(json.dumps(info)) < 20_000
+                    else {},
+                    send=send,
+                )
+                app.state.agents.register(agent)
+                await send({"type": "agent.ready"})
+                await hub.publish(user_id, {"type": "sync", "entity": "agents"}, exclude=ws)
+            elif kind == "agent.result" and agent is not None:
+                app.state.agents.resolve(agent, m)
             else:
                 await send({"type": "error", "code": "unknown_type"})
     except WebSocketDisconnect:
         pass
     finally:
         hub.remove(user_id, ws)
+        if agent is not None:
+            app.state.agents.unregister(agent)
+            await hub.publish(user_id, {"type": "sync", "entity": "agents"})
         for t in tasks.values():
             t.cancel()

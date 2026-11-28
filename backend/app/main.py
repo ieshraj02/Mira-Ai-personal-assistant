@@ -10,11 +10,13 @@ from fastapi.responses import JSONResponse
 
 from app.ai.factory import ProviderFactory
 from app.ai.orchestrator import Orchestrator
-from app.api.routes import assistant, auth, health, me, memory, voice, ws
+from app.api.routes import assistant, auth, health, me, memory, tasks, voice, ws
 from app.core.config import Settings, get_settings
 from app.core.ratelimit import SlidingWindowLimiter
 from app.db.session import make_engine, make_sessionmaker
 from app.memory.runtime import MemoryRuntime
+from app.tasks.agents import AgentHub
+from app.tasks.engine import TaskEngine
 from app.voice.local import LocalVoice
 
 log = logging.getLogger("mira")
@@ -30,6 +32,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.sessionmaker = make_sessionmaker(app.state.engine)
         app.state.memory.sessionmaker = app.state.sessionmaker
         app.state.memory.start_polling()
+        app.state.tasks.sessionmaker = app.state.sessionmaker
+        await app.state.tasks.resume_interrupted()
 
         async def unload_idle_models() -> None:
             while True:
@@ -39,6 +43,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         unloader = asyncio.create_task(unload_idle_models())
         yield
         unloader.cancel()
+        await app.state.tasks.drain()
         await app.state.memory.stop()
         await app.state.engine.dispose()
 
@@ -56,6 +61,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         after_turn=app.state.memory.after_turn,
     )
     app.state.voice = voice.VoiceFactory()
+    app.state.agents = AgentHub()
+    app.state.tasks = TaskEngine(
+        settings,
+        lambda: app.state.orchestrator.factory,
+        app.state.agents,
+        app.state.hub,
+        app.state.memory,
+    )
     app.state.local_voice = LocalVoice(settings)
 
     app.add_middleware(
@@ -94,6 +107,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(me.router, prefix=api)
     app.include_router(assistant.router, prefix=api)
     app.include_router(memory.router, prefix=api)
+    app.include_router(tasks.router, prefix=api)
     app.include_router(voice.router, prefix=api)
     app.include_router(ws.router, prefix=api)
     return app

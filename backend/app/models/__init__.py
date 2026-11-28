@@ -4,7 +4,7 @@ from app.models.conversation import Conversation, Message
 from app.models.integration import Integration
 from app.models.memory import Memory
 from app.models.settings import ApiKey, UserSettings, VoicePack, WakeWord
-from app.models.task import Approval, Task
+from app.models.task import Approval, Task, TaskStep
 from app.models.user import Device, RefreshToken, User
 
 __all__ = [
@@ -23,5 +23,6 @@ __all__ = [
     "ModelUsage",
     "RefreshToken",
     "Task",
+    "TaskStep",
     "User",
 ]
