@@ -17,14 +17,13 @@ from app.core.crypto import SecretBox
 from app.models import ApiKey, VoicePack, WakeWord
 from app.services import audit
 from app.services import keys as key_service
-from app.voice import catalog
+from app.voice import catalog, wakeword
 from app.voice.packs import Manifest, PackError, PiperEngine, import_pack
 from app.voice.service import MAX_TTS_CHARS, ElevenLabsVoice, GeminiVoice, OpenAIVoice
 
 router = APIRouter(tags=["voice"])
 
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
-MAX_PPN_BYTES = 512 * 1024
 
 
 class VoiceFactory:
@@ -115,6 +114,15 @@ async def list_voices(request: Request, principal: PrincipalDep, session: Sessio
             out["providers"]["elevenlabs"] = {"voices": [], "unavailable": exc.message}
     else:
         out["providers"]["elevenlabs"] = {"voices": [], "unavailable": "Add an ElevenLabs key."}
+    local = request.app.state.local_voice
+    local_status = local.status()
+    out["providers"]["local"] = {
+        "voices": local.voice_list() if local_status["tts"]["available"] else [],
+        "unavailable": local_status["tts"]["reason"],
+        "stt": local_status["stt"],
+        "note": "Free and offline: runs on the MIRA server with Piper and faster-whisper. "
+        "No API key needed.",
+    }
     packs = await session.scalars(select(VoicePack).where(VoicePack.user_id == principal.user.id))
     out["providers"]["pack"] = {
         "voices": [
@@ -140,7 +148,7 @@ def _eleven_gender(g: str | None) -> str:
 
 class TtsIn(BaseModel):
     text: str = Field(min_length=1, max_length=MAX_TTS_CHARS)
-    provider: Literal["openai", "gemini", "elevenlabs", "pack"]
+    provider: Literal["local", "openai", "gemini", "elevenlabs", "pack"]
     voice_id: str | None = Field(None, max_length=200)
     speed: float = Field(1.0, ge=0.5, le=2.0)
     style: str | None = Field(None, max_length=40)
@@ -153,6 +161,13 @@ async def tts(body: TtsIn, request: Request, principal: PrincipalDep, session: S
     try:
         if body.provider == "pack":
             audio_data, mime = await _pack_tts(request, session, principal.user.id, body)
+        elif body.provider == "local":
+            local = request.app.state.local_voice
+            reason = local.status()["tts"]["reason"]
+            if reason:
+                raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, reason)
+            audio_data = await local.synthesize(body.text, body.voice_id, body.speed)
+            mime = "audio/wav"
         else:
             engine = await _engine(request, session, principal.user.id, body.provider)
             audio = await engine.synthesize(body.text, body.voice_id, body.speed, body.style)
@@ -199,13 +214,23 @@ async def stt(
     principal: PrincipalDep,
     session: SessionDep,
     audio: UploadFile = File(...),
-    provider: Literal["openai", "gemini"] = Form(...),
+    provider: Literal["local", "openai", "gemini"] = Form(...),
+    language: str | None = Form(None, max_length=8, pattern=r"^[a-z]{2,3}$"),
 ):
     data = await audio.read(MAX_AUDIO_BYTES + 1)
     if len(data) > MAX_AUDIO_BYTES:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Audio clip too long.")
     if not data:
         return {"text": ""}
+    if provider == "local":
+        local = request.app.state.local_voice
+        reason = local.status()["stt"]["reason"]
+        if reason:
+            raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, reason)
+        try:
+            return {"text": await local.transcribe(data, language)}
+        except ProviderError as exc:
+            raise _provider_error(exc) from exc
     engine = await _engine(request, session, principal.user.id, provider)
     mime = audio.content_type or "audio/webm"
     ext = {"audio/webm": "webm", "audio/mp4": "mp4", "audio/ogg": "ogg", "audio/wav": "wav"}.get(
@@ -322,91 +347,105 @@ async def delete_pack(pack_id: uuid.UUID, principal: PrincipalDep, session: Sess
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-# ---- wake word ------------------------------------------------------------------------------
-
-Platform = Literal["web", "windows", "android", "ios", "macos", "linux"]
+# ---- wake word (openWakeWord) --------------------------------------------------------------
 
 
-@router.get("/wake/keywords")
-async def list_keywords(principal: PrincipalDep, session: SessionDep):
-    rows = await session.scalars(select(WakeWord).where(WakeWord.user_id == principal.user.id))
-    return [
-        {"platform": w.platform, "phrase": w.phrase, "created_at": w.created_at.isoformat()}
-        for w in rows
-    ]
+@router.get("/wake/models")
+async def wake_models(request: Request, principal: PrincipalDep, session: SessionDep):
+    settings = request.app.state.settings
+    rows = await session.scalars(
+        select(WakeWord).where(WakeWord.user_id == principal.user.id).order_by(WakeWord.created_at)
+    )
+    return {
+        "engine": "openwakeword",
+        "runtime_ready": wakeword.runtime_ready(settings),
+        "builtin": [
+            {
+                "id": mid,
+                "phrase": phrase,
+                "available": wakeword.builtin_file(settings, mid) is not None,
+            }
+            for mid, (phrase, _) in wakeword.BUILTIN.items()
+        ],
+        "custom": [
+            {"id": str(w.id), "phrase": w.phrase, "created_at": w.created_at.isoformat()}
+            for w in rows
+        ],
+        "license_note": wakeword.LICENSE_NOTE,
+    }
 
 
-@router.post("/wake/keywords", status_code=status.HTTP_201_CREATED)
-async def upload_keyword(
+_CACHE = {"Cache-Control": "private, max-age=86400"}
+
+
+@router.get("/wake/runtime/{name}.onnx")
+async def wake_runtime(
+    name: Literal["melspectrogram", "embedding_model"], request: Request, _: PrincipalDep
+):
+    path = wakeword.runtime_file(request.app.state.settings, name)
+    if not path.is_file():
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Wake-word models aren't installed on the server "
+            "(python -m app.cli fetch-wake-models).",
+        )
+    return Response(path.read_bytes(), media_type="application/octet-stream", headers=_CACHE)
+
+
+@router.get("/wake/models/{model_id}/file")
+async def wake_model_file(
+    model_id: str, request: Request, principal: PrincipalDep, session: SessionDep
+):
+    path = wakeword.builtin_file(request.app.state.settings, model_id)
+    if path is not None:
+        return Response(path.read_bytes(), media_type="application/octet-stream", headers=_CACHE)
+    row = await _custom_wake(session, principal.user.id, model_id)
+    return Response(row.data, media_type="application/octet-stream", headers=_CACHE)
+
+
+async def _custom_wake(session, user_id: uuid.UUID, model_id: str) -> WakeWord:
+    try:
+        wid = uuid.UUID(model_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Wake-word model not found.") from exc
+    row = await session.scalar(
+        select(WakeWord).where(WakeWord.id == wid, WakeWord.user_id == user_id)
+    )
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Wake-word model not found.")
+    return row
+
+
+@router.post("/wake/models", status_code=status.HTTP_201_CREATED)
+async def upload_wake_model(
     principal: PrincipalDep,
     session: SessionDep,
     file: UploadFile = File(...),
-    platform: Platform = Form(...),
     phrase: str = Form(..., min_length=2, max_length=60),
 ):
-    data = await file.read(MAX_PPN_BYTES + 1)
-    if len(data) > MAX_PPN_BYTES or len(data) < 64:
+    data = await file.read(wakeword.MAX_MODEL_BYTES + 1)
+    if not (file.filename or "").lower().endswith(".onnx") or not wakeword.looks_like_onnx(data):
         raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "That doesn't look like a Porcupine keyword (.ppn) file."
+            status.HTTP_400_BAD_REQUEST,
+            "Upload an openWakeWord model in .onnx format (up to 5 MB).",
         )
-    if not (file.filename or "").lower().endswith(".ppn"):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "Upload the .ppn file from Picovoice Console."
-        )
+    phrase = " ".join(phrase.split())
     row = await session.scalar(
-        select(WakeWord).where(WakeWord.user_id == principal.user.id, WakeWord.platform == platform)
+        select(WakeWord).where(WakeWord.user_id == principal.user.id, WakeWord.phrase == phrase)
     )
     if row is None:
-        row = WakeWord(user_id=principal.user.id, platform=platform, phrase=phrase, data=data)
+        row = WakeWord(user_id=principal.user.id, phrase=phrase, data=data)
         session.add(row)
     else:
-        row.phrase, row.data = phrase, data
-    audit.record(
-        session, "wake.keyword_saved", f"Wake phrase '{phrase}' for {platform}", principal.user.id
-    )
+        row.data = data
+    audit.record(session, "wake.model_saved", f"Custom wake phrase '{phrase}'", principal.user.id)
     await session.commit()
-    return {"platform": platform, "phrase": phrase}
+    return {"id": str(row.id), "phrase": phrase}
 
 
-@router.get("/wake/keywords/{platform}/file")
-async def keyword_file(platform: Platform, principal: PrincipalDep, session: SessionDep):
-    row = await session.scalar(
-        select(WakeWord).where(WakeWord.user_id == principal.user.id, WakeWord.platform == platform)
-    )
-    if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No wake-word file for that platform.")
-    return Response(row.data, media_type="application/octet-stream")
-
-
-@router.delete("/wake/keywords/{platform}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_keyword(platform: Platform, principal: PrincipalDep, session: SessionDep):
-    row = await session.scalar(
-        select(WakeWord).where(WakeWord.user_id == principal.user.id, WakeWord.platform == platform)
-    )
-    if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No wake-word file for that platform.")
+@router.delete("/wake/models/{model_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_wake_model(model_id: str, principal: PrincipalDep, session: SessionDep):
+    row = await _custom_wake(session, principal.user.id, model_id)
     await session.delete(row)
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-@router.get("/wake/access-key")
-async def wake_access_key(request: Request, principal: PrincipalDep, session: SessionDep):
-    """The user's Picovoice AccessKey, needed by the on-device wake-word engine.
-
-    Wake-word detection runs locally, so the device must hold the key. Each retrieval is audited.
-    """
-    key = await key_service.get_secret(
-        session, SecretBox(request.app.state.settings), principal.user.id, "picovoice"
-    )
-    if key is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No Picovoice key configured.")
-    audit.record(
-        session,
-        "wake.access_key_issued",
-        "Picovoice key sent to a device for on-device wake word",
-        principal.user.id,
-        principal.device_id,
-    )
-    await session.commit()
-    return {"access_key": key}

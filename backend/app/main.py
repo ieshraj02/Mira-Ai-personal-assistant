@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import uuid
 from contextlib import asynccontextmanager
@@ -14,6 +15,7 @@ from app.core.config import Settings, get_settings
 from app.core.ratelimit import SlidingWindowLimiter
 from app.db.session import make_engine, make_sessionmaker
 from app.memory.runtime import MemoryRuntime
+from app.voice.local import LocalVoice
 
 log = logging.getLogger("mira")
 
@@ -28,7 +30,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.sessionmaker = make_sessionmaker(app.state.engine)
         app.state.memory.sessionmaker = app.state.sessionmaker
         app.state.memory.start_polling()
+
+        async def unload_idle_models() -> None:
+            while True:
+                await asyncio.sleep(60)
+                app.state.local_voice.unload_idle()
+
+        unloader = asyncio.create_task(unload_idle_models())
         yield
+        unloader.cancel()
         await app.state.memory.stop()
         await app.state.engine.dispose()
 
@@ -46,6 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         after_turn=app.state.memory.after_turn,
     )
     app.state.voice = voice.VoiceFactory()
+    app.state.local_voice = LocalVoice(settings)
 
     app.add_middleware(
         CORSMiddleware,

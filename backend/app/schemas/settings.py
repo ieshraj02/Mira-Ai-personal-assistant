@@ -27,10 +27,10 @@ class VoicePrefs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # "browser" uses voices installed on the device; others need keys or a voice pack.
-    provider: Literal["browser", "openai", "gemini", "elevenlabs", "pack"] = "browser"
+    provider: Literal["browser", "local", "openai", "gemini", "elevenlabs", "pack"] = "browser"
     voice_id: str | None = Field(None, max_length=200)
     # Speech recognition: "auto" picks the browser engine where available, else a cloud key.
-    stt_provider: Literal["auto", "browser", "openai", "gemini"] = "auto"
+    stt_provider: Literal["auto", "browser", "local", "openai", "gemini"] = "auto"
     speed: float = Field(1.0, ge=0.5, le=2.0)
     style: str | None = Field(None, max_length=40)
     gender: Gender = "feminine"
@@ -43,10 +43,11 @@ class WakePrefs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = False
-    sensitivity: float = Field(0.5, ge=0.0, le=1.0)
+    # openWakeWord model: a built-in id (e.g. "hey_jarvis") or the id of an uploaded custom model.
+    model: str = Field("hey_jarvis", max_length=40)
+    # Detection score needed to wake (openWakeWord's default is 0.5). Lower = more sensitive.
+    threshold: float = Field(0.5, ge=0.05, le=0.95)
     listen_timeout_s: int = Field(8, ge=2, le=60)
-    # Built-in Porcupine keyword or "custom" (uses the uploaded .ppn file).
-    keyword: str = Field("custom", max_length=40)
 
 
 class ModelPrefs(BaseModel):

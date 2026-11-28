@@ -7,9 +7,9 @@ and translates; deeper reasoning, research synthesis and computer tasks are swit
 from app.schemas.settings import Capability
 
 
-def compute(keys: set[str]) -> list[Capability]:
+def compute(keys: set[str], wake_ready: bool = False) -> list[Capability]:
     claude, gemini = "anthropic" in keys, "gemini" in keys
-    openai, eleven, pico = "openai" in keys, "elevenlabs" in keys, "picovoice" in keys
+    openai, eleven = "openai" in keys, "elevenlabs" in keys
 
     def cap(id_: str, label: str, ok: bool, why: str) -> Capability:
         return Capability(id=id_, label=label, available=ok, reason=None if ok else why)
@@ -50,12 +50,14 @@ def compute(keys: set[str]) -> list[Capability]:
             "cloud_voice",
             "Cloud voices and speech recognition",
             openai or gemini or eleven,
-            "Add an OpenAI, Gemini or ElevenLabs key. Device voices still work without one.",
+            "Add an OpenAI, Gemini or ElevenLabs key. Device voices and the free local voice "
+            "still work without one.",
         ),
         cap(
             "wake_word",
-            "Wake word (hands-free)",
-            pico,
-            "Needs a Picovoice access key.",
+            "Wake word (hands-free, free and on-device)",
+            wake_ready,
+            "The server admin needs to fetch the openWakeWord models once "
+            "(python -m app.cli fetch-wake-models).",
         ),
     ]

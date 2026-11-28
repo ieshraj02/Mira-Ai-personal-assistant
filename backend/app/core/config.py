@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     vault_roots: str = ""
     # How often to check vaults for edits made in Obsidian. 0 disables the background check.
     vault_sync_seconds: int = 30
+    # Free local voice (optional extra "local-voice"): faster-whisper model size or folder path.
+    local_stt_model: str = "small"
+    local_voice_threads: int = 2
+    local_voice_idle_minutes: int = 15
 
     # Embedding dimension used by the memories.embedding column (fixed by migration 0001).
     embedding_dimensions: int = 1536

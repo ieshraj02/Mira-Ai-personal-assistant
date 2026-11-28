@@ -71,6 +71,4 @@ class FakeFactory:
             raise ProviderError(name, "auth", "API key rejected")
         if name in self.unreachable:
             raise ProviderError(name, "unavailable", "could not reach provider")
-        if name == "picovoice":
-            return None
         return self.models.get(name, [])

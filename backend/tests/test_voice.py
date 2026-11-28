@@ -1,4 +1,4 @@
-"""Phase 4/5: voice lists, TTS/STT routing, voice packs (with consent), wake-word files."""
+"""Phase 4/5: voice lists, TTS/STT routing, local voice, voice packs (with consent), wake word."""
 
 import io
 import json
@@ -207,32 +207,63 @@ async def test_tts_and_stt_use_selected_provider(client, registered, fake, voice
     assert r.json() == {"text": "turn on the lights"}
 
 
-async def test_wake_word_files_and_access_key(client, registered, fake, db):
-    r = await client.post(
-        f"{API}/wake/keywords",
-        files={"file": ("hey-nova.ppn", b"\x01" * 2000, "application/octet-stream")},
-        data={"platform": "web", "phrase": "Hey Nova"},
-        headers=bearer(registered),
-    )
-    assert r.status_code == 201
-    r = await client.get(f"{API}/wake/keywords/web/file", headers=bearer(registered))
-    assert r.content == b"\x01" * 2000
+async def test_openwakeword_models(client, registered, app, tmp_path, db):
+    """Free on-device wake word: the server hosts openWakeWord model files, no key needed."""
+    from app.voice import wakeword
+
+    app.state.settings.data_dir = str(tmp_path)
+    h = bearer(registered)
+    caps = {c["id"]: c for c in (await client.get(f"{API}/capabilities", headers=h)).json()}
+    assert not caps["wake_word"]["available"] and "fetch-wake-models" in caps["wake_word"]["reason"]
+    m = (await client.get(f"{API}/wake/models", headers=h)).json()
+    assert m["runtime_ready"] is False and "non-commercial" in m["license_note"]
     assert (
-        await client.get(f"{API}/wake/access-key", headers=bearer(registered))
+        await client.get(f"{API}/wake/runtime/melspectrogram.onnx", headers=h)
     ).status_code == 404
-    await add_key(client, registered, "picovoice", "pv-access-key-1")
-    r = await client.get(f"{API}/wake/access-key", headers=bearer(registered))
-    assert r.json() == {"access_key": "pv-access-key-1"}
-    assert await db.scalar(
-        select(AuditEvent).where(AuditEvent.event_type == "wake.access_key_issued")
-    )
+
+    onnx = b"\x08\x07" + b"\x00" * 2000
+    d = wakeword.models_dir(app.state.settings)
+    d.mkdir(parents=True)
+    for name in ("melspectrogram.onnx", "embedding_model.onnx", "hey_jarvis_v0.1.onnx"):
+        (d / name).write_bytes(onnx)
+    caps = {c["id"]: c for c in (await client.get(f"{API}/capabilities", headers=h)).json()}
+    assert caps["wake_word"]["available"]
+    m = (await client.get(f"{API}/wake/models", headers=h)).json()
+    assert m["runtime_ready"] and {b["id"]: b["available"] for b in m["builtin"]}["hey_jarvis"]
+    assert {b["id"]: b["available"] for b in m["builtin"]}["alexa"] is False
+    r = await client.get(f"{API}/wake/runtime/embedding_model.onnx", headers=h)
+    assert r.content == onnx
+    assert (await client.get(f"{API}/wake/runtime/secrets.onnx", headers=h)).status_code == 422
+    assert (await client.get(f"{API}/wake/models/hey_jarvis/file", headers=h)).content == onnx
+
+    # A custom model for the assistant's own name.
     bad = await client.post(
-        f"{API}/wake/keywords",
-        files={"file": ("x.txt", b"\x01" * 2000, "text/plain")},
-        data={"platform": "web", "phrase": "Hey"},
-        headers=bearer(registered),
+        f"{API}/wake/models",
+        files={"file": ("hey_mira.ppn", b"\x01" * 2000, "application/octet-stream")},
+        data={"phrase": "Hey Mira"},
+        headers=h,
     )
     assert bad.status_code == 400
+    r = await client.post(
+        f"{API}/wake/models",
+        files={"file": ("hey_mira.onnx", onnx, "application/octet-stream")},
+        data={"phrase": "Hey Mira"},
+        headers=h,
+    )
+    assert r.status_code == 201
+    wid = r.json()["id"]
+    assert (await client.get(f"{API}/wake/models/{wid}/file", headers=h)).content == onnx
+    other = (
+        await client.post(
+            f"{API}/auth/register",
+            json={"username": "other", "email": "o@example.com", "password": "another long pass"},
+        )
+    ).json()
+    assert (
+        await client.get(f"{API}/wake/models/{wid}/file", headers=bearer(other))
+    ).status_code == 404
+    assert await db.scalar(select(AuditEvent).where(AuditEvent.event_type == "wake.model_saved"))
+    assert (await client.delete(f"{API}/wake/models/{wid}", headers=h)).status_code == 204
 
 
 def test_sentence_split_helper():
@@ -241,3 +272,65 @@ def test_sentence_split_helper():
         "How are you?",
         "Fine",
     ]
+
+
+class FakeWhisper:
+    def __init__(self):
+        self.calls = []
+
+    def transcribe(self, audio, **kw):
+        self.calls.append(kw)
+
+        class Seg:
+            text = " set a timer "
+
+        return iter([Seg()]), None
+
+
+async def test_local_voice_needs_no_key(client, registered, app, tmp_path):
+    """Free offline voice: Piper TTS + faster-whisper STT on the server, no API key."""
+    app.state.settings.data_dir = str(tmp_path)
+    local = app.state.local_voice
+    calls: list = []
+    local.piper = FakePiper(calls)
+    h = bearer(registered)
+    v = (await client.get(f"{API}/voice/voices", headers=h)).json()["providers"]["local"]
+    assert v["voices"] == [] and "No Piper voices" in v["unavailable"]
+    r = await client.post(
+        f"{API}/voice/tts", json={"text": "Hi", "provider": "local", "voice_id": "x"}, headers=h
+    )
+    assert r.status_code == 501
+
+    voices = tmp_path / "piper-voices"
+    voices.mkdir()
+    (voices / "en_US-lessac-medium.onnx").write_bytes(b"x")
+    (voices / "en_US-lessac-medium.onnx.json").write_text(
+        json.dumps({"language": {"code": "en_US"}, "audio": {"quality": "medium"}})
+    )
+    (voices / "orphan.onnx").write_bytes(b"x")  # no config: ignored
+    v = (await client.get(f"{API}/voice/voices", headers=h)).json()["providers"]["local"]
+    assert [x["id"] for x in v["voices"]] == ["en_US-lessac-medium"]
+    assert v["voices"][0]["gender"] == "unknown" and v["stt"]["model"] == "small"
+    r = await client.post(
+        f"{API}/voice/tts",
+        json={"text": "Hello", "provider": "local", "voice_id": "en_US-lessac-medium"},
+        headers=h,
+    )
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"
+    assert calls == [("piper", "en_US-lessac-medium", "Hello")]
+
+    fake = FakeWhisper()
+    local._whisper = fake
+    r = await client.post(
+        f"{API}/voice/stt",
+        files={"audio": ("s.webm", b"\x1a\x45\xdf\xa3" * 10, "audio/webm")},
+        data={"provider": "local", "language": "en"},
+        headers=h,
+    )
+    assert r.json() == {"text": "set a timer"}
+    # Low-CPU decoding settings.
+    assert fake.calls[0]["beam_size"] == 1 and fake.calls[0]["vad_filter"] is True
+
+    app.state.settings.local_voice_idle_minutes = 0.0001
+    local._whisper_used = 0
+    assert local.unload_idle() and local._whisper is None

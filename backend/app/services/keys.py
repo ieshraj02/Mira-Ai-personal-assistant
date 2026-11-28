@@ -22,9 +22,7 @@ class KeyRejected(Exception):
 def to_out(provider: str, row: ApiKey | None) -> KeyOut:
     if row is None:
         return KeyOut(provider=provider, configured=False)
-    if provider == "picovoice":
-        state = "not_applicable"
-    elif row.verified_at and not row.last_error:
+    if row.verified_at and not row.last_error:
         state = "verified"
     elif row.last_error:
         state = "failed"

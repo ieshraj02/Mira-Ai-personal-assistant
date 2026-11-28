@@ -17,10 +17,11 @@ from app.schemas.settings import Capability, KeyIn, KeyOut, SettingsOut, Setting
 from app.services import capabilities, usage
 from app.services import keys as key_service
 from app.services import settings as settings_service
+from app.voice import wakeword
 
 router = APIRouter(tags=["assistant"])
 
-Provider = Literal["anthropic", "gemini", "openai", "picovoice", "elevenlabs"]
+Provider = Literal["anthropic", "gemini", "openai", "elevenlabs"]
 assert set(KEY_PROVIDERS) == set(Provider.__args__)  # type: ignore[attr-defined]
 
 
@@ -105,8 +106,11 @@ async def delete_key(
 
 
 @router.get("/capabilities", response_model=list[Capability])
-async def get_capabilities(principal: PrincipalDep, session: SessionDep):
-    return capabilities.compute(await key_service.configured(session, principal.user.id))
+async def get_capabilities(request: Request, principal: PrincipalDep, session: SessionDep):
+    return capabilities.compute(
+        await key_service.configured(session, principal.user.id),
+        wake_ready=wakeword.runtime_ready(request.app.state.settings),
+    )
 
 
 # ---- conversations --------------------------------------------------------------------------

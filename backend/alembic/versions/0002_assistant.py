@@ -2,7 +2,7 @@
 
 Revision ID: 0002
 Revises: 0001
-Create Date: 2026-11-28 09:40:48.101545
+Create Date: 2026-11-28 09:51:00.566329
 
 """
 
@@ -52,7 +52,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.CheckConstraint(
-            "provider IN ('anthropic', 'gemini', 'openai', 'picovoice', 'elevenlabs')",
+            "provider IN ('anthropic', 'gemini', 'openai', 'elevenlabs')",
             name=op.f("ck_api_keys_provider_valid"),
         ),
         sa.ForeignKeyConstraint(
@@ -131,7 +131,6 @@ def upgrade() -> None:
         sa.Column("id", sa.UUID(), nullable=False),
         sa.Column("user_id", sa.UUID(), nullable=False),
         sa.Column("phrase", sa.String(length=60), nullable=False),
-        sa.Column("platform", sa.String(length=12), nullable=False),
         sa.Column("data", sa.LargeBinary(), nullable=False),
         sa.Column(
             "created_at",
@@ -139,15 +138,11 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
-        sa.CheckConstraint(
-            "platform IN ('web', 'windows', 'android', 'ios', 'macos', 'linux')",
-            name=op.f("ck_wake_words_platform_valid"),
-        ),
         sa.ForeignKeyConstraint(
             ["user_id"], ["users.id"], name=op.f("fk_wake_words_user_id_users"), ondelete="CASCADE"
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_wake_words")),
-        sa.UniqueConstraint("user_id", "platform", name="uq_wake_words_user_id_platform"),
+        sa.UniqueConstraint("user_id", "phrase", name="uq_wake_words_user_id_phrase"),
     )
     op.add_column(
         "memories",

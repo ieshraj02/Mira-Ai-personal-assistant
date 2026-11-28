@@ -16,7 +16,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, created_at_column
 
-KEY_PROVIDERS = ("anthropic", "gemini", "openai", "picovoice", "elevenlabs")
+KEY_PROVIDERS = ("anthropic", "gemini", "openai", "elevenlabs")
 ROUTING_MODES = ("auto", "claude", "gemini")
 
 
@@ -94,22 +94,16 @@ class VoicePack(Base):
 
 
 class WakeWord(Base):
-    """A custom Porcupine keyword file (.ppn) trained for the assistant's name, per platform."""
+    """A custom openWakeWord model (.onnx), e.g. trained for the assistant's own name. The same
+    file works on every platform, since detection runs with ONNX Runtime on the device."""
 
     __tablename__ = "wake_words"
-    __table_args__ = (
-        CheckConstraint(
-            "platform IN ('web', 'windows', 'android', 'ios', 'macos', 'linux')",
-            name="platform_valid",
-        ),
-        UniqueConstraint("user_id", "platform", name="uq_wake_words_user_id_platform"),
-    )
+    __table_args__ = (UniqueConstraint("user_id", "phrase", name="uq_wake_words_user_id_phrase"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     phrase: Mapped[str] = mapped_column(String(60), nullable=False)
-    platform: Mapped[str] = mapped_column(String(12), nullable=False)
     data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     created_at: Mapped[datetime] = created_at_column()

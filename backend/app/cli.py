@@ -1,6 +1,8 @@
 """Maintenance commands.
 
-python -m app.cli purge     Apply retention policies (expired memories, tokens, old logs).
+python -m app.cli purge              Apply retention policies (expired memories, tokens, logs).
+python -m app.cli fetch-wake-models  Download openWakeWord's feature models and pre-trained
+                                     wake words (free; pre-trained models are non-commercial).
 """
 
 import asyncio
@@ -22,11 +24,24 @@ async def _purge() -> None:
         await engine.dispose()
 
 
+def _fetch_wake_models() -> None:
+    from app.voice import wakeword
+
+    settings = get_settings()
+    fetched = wakeword.fetch(settings)
+    print(f"Fetched {len(fetched)} file(s) into {wakeword.models_dir(settings)}")
+    print(wakeword.LICENSE_NOTE)
+
+
 def main() -> None:
-    if len(sys.argv) != 2 or sys.argv[1] != "purge":
+    cmd = sys.argv[1] if len(sys.argv) == 2 else None
+    if cmd == "purge":
+        asyncio.run(_purge())
+    elif cmd == "fetch-wake-models":
+        _fetch_wake_models()
+    else:
         print(__doc__)
         sys.exit(2)
-    asyncio.run(_purge())
 
 
 if __name__ == "__main__":

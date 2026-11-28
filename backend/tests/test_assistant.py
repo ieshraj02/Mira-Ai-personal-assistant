@@ -84,7 +84,6 @@ async def test_keys_are_encrypted_verified_and_hinted(client, registered, fake, 
         "anthropic",
         "gemini",
         "openai",
-        "picovoice",
         "elevenlabs",
     }
 
@@ -104,11 +103,6 @@ async def test_unreachable_provider_saves_unverified(client, registered, fake):
     out = await add_key(client, registered, "anthropic")
     assert out["verification"] == "failed"
     assert "could not reach" in out["last_error"]
-
-
-async def test_picovoice_key_not_server_verifiable(client, registered, fake):
-    out = await add_key(client, registered, "picovoice")
-    assert out["verification"] == "not_applicable"
 
 
 async def test_delete_key(client, registered, fake):
