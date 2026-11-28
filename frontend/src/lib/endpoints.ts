@@ -288,11 +288,50 @@ export interface AgentInfo {
   info: Record<string, unknown>
 }
 
+export type Repeat = 'daily' | 'weekdays' | 'weekly'
+
+export interface Reminder {
+  id: string
+  text: string
+  due_at: string
+  timezone: string
+  repeat: Repeat | null
+  status: 'scheduled' | 'done' | 'missed' | 'cancelled'
+  source: 'manual' | 'task'
+  fired_at: string | null
+  acknowledged_at: string | null
+  created_at: string | null
+}
+
+export interface IntegrationStatus {
+  provider: 'google' | 'microsoft'
+  label: string
+  features: string[]
+  client_configured: boolean
+  client_id_hint: string | null
+  status: 'disconnected' | 'connected' | 'error' | 'expired'
+  account: string | null
+  scopes: string[]
+  last_error: string | null
+  redirect_uri: string
+  console_url: string
+  requested_scopes: string[]
+}
+
 export interface MemoryInput {
   content: string
   category: MemoryCategory
   importance?: number
   ttl_days?: number | null
+}
+
+/** The browser's IANA time zone, e.g. "Asia/Kolkata". */
+export function localZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  } catch {
+    return 'UTC'
+  }
 }
 
 const q = (params: Record<string, string | undefined>) => {
@@ -349,12 +388,31 @@ export const endpoints = {
   tasks: () => api.call<TaskInfo[]>('GET', '/tasks'),
   task: (id: string) => api.call<TaskInfo>('GET', `/tasks/${id}`),
   createTask: (request: string, idempotency_key: string) =>
-    api.call<TaskInfo>('POST', '/tasks', { request, idempotency_key }),
+    api.call<TaskInfo>('POST', '/tasks', { request, idempotency_key, timezone: localZone() }),
   cancelTask: (id: string) => api.call<TaskInfo>('POST', `/tasks/${id}/cancel`),
   approvals: () => api.call<ApprovalInfo[]>('GET', '/approvals'),
   decide: (id: string, approve: boolean) =>
     api.call<TaskInfo>('POST', `/approvals/${id}`, { approve }),
   agents: () => api.call<AgentInfo[]>('GET', '/agents'),
+
+  reminders: (includePast = false) =>
+    api.call<Reminder[]>('GET', `/reminders${includePast ? '?include_past=true' : ''}`),
+  reminderAlerts: () => api.call<Reminder[]>('GET', '/reminders/alerts'),
+  addReminder: (r: { text: string; due_at: string; timezone: string; repeat: Repeat | null }) =>
+    api.call<Reminder>('POST', '/reminders', r),
+  cancelReminder: (id: string) => api.call<Reminder>('DELETE', `/reminders/${id}`),
+  ackReminder: (id: string) => api.call<Reminder>('POST', `/reminders/${id}/ack`),
+
+  integrations: () => api.call<IntegrationStatus[]>('GET', '/integrations'),
+  saveIntegrationClient: (p: string, client_id: string, client_secret: string) =>
+    api.call<IntegrationStatus[]>('PUT', `/integrations/${p}/client`, { client_id, client_secret }),
+  authorizeIntegration: (p: string) =>
+    api.call<{ url: string }>('POST', `/integrations/${p}/authorize`),
+  disconnectIntegration: (p: string, forgetApp = false) =>
+    api.call<IntegrationStatus[]>(
+      'DELETE',
+      `/integrations/${p}${forgetApp ? '?forget_app=true' : ''}`,
+    ),
 
   wakeModels: () => api.call<WakeModels>('GET', '/wake/models'),
   uploadWakeModel: (form: FormData) => api.upload<{ id: string; phrase: string }>('/wake/models', form),

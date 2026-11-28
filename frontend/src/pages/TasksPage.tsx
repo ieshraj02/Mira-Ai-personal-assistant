@@ -57,6 +57,15 @@ const TOOL_LABEL: Record<string, string> = {
   open_app: 'Opened an app',
   open_url: 'Opened a link',
   read_web_page: 'Read a web page',
+  create_reminder: 'Set a reminder',
+  list_reminders: 'Checked reminders',
+  cancel_reminder: 'Cancelled a reminder',
+  calendar_events: 'Checked the calendar',
+  create_event: 'Added a calendar event',
+  search_email: 'Searched email',
+  read_email: 'Read an email',
+  draft_email: 'Saved an email draft',
+  send_email: 'Sent an email',
 }
 
 const ACTIVE: TaskStatus[] = ['pending', 'running', 'awaiting_approval']
@@ -345,7 +354,9 @@ function ApprovalCard({
   onDecide: (a: ApprovalInfo, approve: boolean) => void
 }) {
   const [sent, setSent] = useState(false)
-  const content = approval.details?.args?.content
+  const args = approval.details?.args
+  const isEmail = approval.details?.tool === 'send_email'
+  const content = isEmail ? args?.body : args?.content
   return (
     <div
       role="group"
@@ -356,7 +367,9 @@ function ApprovalCard({
       <p className="mt-1 text-sm break-words text-frost">{approval.action}</p>
       {typeof content === 'string' && (
         <details className="mt-2 text-xs text-mist">
-          <summary className="cursor-pointer">Show what will be written</summary>
+          <summary className="cursor-pointer">
+            {isEmail ? 'Show the email' : 'Show what will be written'}
+          </summary>
           <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-void/60 p-3">
             {content}
           </pre>

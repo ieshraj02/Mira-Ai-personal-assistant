@@ -175,3 +175,11 @@ async def test_task_sets_reminder_in_users_time_zone(client, registered, fake, a
     # Without a connected account, no calendar or mail tools are offered.
     offered = {t["name"] for t in fake.tool_calls[0]["tools"]}
     assert "create_reminder" in offered and "send_email" not in offered
+
+
+def test_legacy_zone_names_from_browsers_are_accepted():
+    # Chromium reports India as "Asia/Calcutta"; it needs the tzdata package's alias links.
+    from app.reminders.service import zone
+
+    noon = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    assert noon.astimezone(zone("Asia/Calcutta")).utcoffset() == timedelta(hours=5, minutes=30)

@@ -16,7 +16,7 @@ describe('Orb', () => {
 })
 
 describe('Shell navigation', () => {
-  it('links only to built sections and labels the rest by phase', () => {
+  it('links to every section', () => {
     render(
       <MemoryRouter>
         <Shell link="online" />
@@ -29,13 +29,12 @@ describe('Shell navigation', () => {
       'Conversations',
       'Memory',
       'Tasks',
+      'Reminders',
+      'Connected services',
       'Model manager',
       'Settings',
       'Devices',
       'Privacy & security',
     ])
-    expect(screen.getByText('Connected services').closest('[aria-disabled]')).toHaveTextContent(
-      'Phase 7',
-    )
   })
 })
