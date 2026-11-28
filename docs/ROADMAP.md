@@ -34,6 +34,7 @@ storage, authenticated WebSocket, React web shell.
 | Free built-in model through Ollama when no keys are set (default llama3.2:3b), pulled automatically, labelled as less capable; also the last fallback when cloud providers fail | Done, untested with a real model (Ollama's model registry is blocked from the build environment; checked against a stand-in that speaks Ollama's API, including in the browser) |
 | Free local voice is the default ("Automatic" voice); Piper voice and Whisper model download on first run | Done, untested live (Hugging Face blocked here) |
 | Hands-free switch on Home, in chat and in the desktop tray; saved per person | Done, checked in the browser; wake word on real speech untested |
+| One-click Windows installer (MIRA-Setup.exe): portable Python, PostgreSQL 17 + pgvector, server, web app, desktop app; optional Ollama download | Done: built by GitHub Actions, installed silently on a clean Windows runner, database created, server started and served the web app, wake word models downloaded on first run. Not yet tried by a person on a home PC (desktop window, microphone, Ollama install step) |
 
 ## Phase 3: Personality and memory
 
@@ -95,7 +96,7 @@ storage, authenticated WebSocket, React web shell.
 
 | Item | Status |
 |---|---|
-| CI: backend, web, agent (Linux and Windows), phone, Windows desktop build, Docker image | Written; has not run yet because there is no GitHub repository |
+| CI: backend, web, agent (Linux and Windows), phone, Windows desktop build, Docker image | Running on GitHub |
 | Docker image (API + web app on one port) and compose file | Done: built, started, migrated and signed in through Chromium |
 | Security review | Done for the controls in [SECURITY.md](SECURITY.md); no external penetration test |
 | Performance testing | Not done beyond the low-CPU choices (lazy-loaded local models, idle unload) |
