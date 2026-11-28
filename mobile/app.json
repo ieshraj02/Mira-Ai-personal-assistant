@@ -1,0 +1,56 @@
+{
+  "expo": {
+    "name": "MIRA",
+    "slug": "mira",
+    "scheme": "mira",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#05070f",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.mira.mobile"
+    },
+    "android": {
+      "package": "app.mira.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#05070f",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "MIRA listens only while you hold the talk button."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#22d3ee"
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
