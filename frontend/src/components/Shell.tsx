@@ -9,7 +9,16 @@ const LINK_STYLE: Record<LinkState, string> = {
   offline: 'bg-danger',
 }
 
-export function Shell({ link, name = 'MIRA' }: { link: LinkState; name?: string }) {
+export function Shell({
+  link,
+  name = 'MIRA',
+  badges = {},
+}: {
+  link: LinkState
+  name?: string
+  /** Small counts next to nav items, keyed by route (e.g. pending approvals on /tasks). */
+  badges?: Record<string, number>
+}) {
   const { user, logout } = useAuth()
   return (
     <div className="flex min-h-full flex-col md:flex-row">
@@ -41,7 +50,17 @@ export function Shell({ link, name = 'MIRA' }: { link: LinkState; name?: string 
                   }`
                 }
               >
-                {item.label}
+                <span className="flex items-center justify-between gap-2">
+                  {item.label}
+                  {(badges[item.to] ?? 0) > 0 && (
+                    <span
+                      className="rounded-full bg-amber-400/20 px-1.5 text-[10px] text-amber-300"
+                      aria-label={`${badges[item.to]} waiting for you`}
+                    >
+                      {badges[item.to]}
+                    </span>
+                  )}
+                </span>
               </NavLink>
             ) : (
               <span

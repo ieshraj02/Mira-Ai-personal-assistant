@@ -15,7 +15,7 @@ function greeting(d = new Date()) {
 
 export function Home() {
   const { user } = useAuth()
-  const { link, settings, capabilities } = useSession()
+  const { link, settings, capabilities, pendingApprovals } = useSession()
   const voice = useVoice()
   const [checks, setChecks] = useState<Record<string, { status: string }> | null>(null)
 
@@ -26,7 +26,12 @@ export function Home() {
       .catch(() => setChecks(null))
   }, [link])
 
-  const state: AssistantState = link === 'offline' ? 'error' : voice.state
+  const state: AssistantState =
+    link === 'offline'
+      ? 'error'
+      : voice.state === 'idle' && pendingApprovals > 0
+        ? 'awaiting_approval'
+        : voice.state
   const name = settings?.assistant_name ?? 'MIRA'
   const chatReady = capabilities.find((c) => c.id === 'chat')?.available
 
@@ -53,6 +58,13 @@ export function Home() {
               : 'Add a Gemini or Claude key in Settings to start talking.'}
       </p>
       {voice.error && <p className="mt-1 text-sm text-danger">{voice.error}</p>}
+      {pendingApprovals > 0 && (
+        <Link to="/tasks" className="mt-2 text-sm text-amber-300 underline">
+          {pendingApprovals === 1
+            ? 'A task step is waiting for your approval'
+            : `${pendingApprovals} task steps are waiting for your approval`}
+        </Link>
+      )}
       <div className="mt-4 flex gap-3 text-sm">
         <Link to="/conversations" className="text-cyan underline">
           Conversations

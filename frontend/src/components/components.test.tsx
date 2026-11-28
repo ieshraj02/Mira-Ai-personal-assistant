@@ -28,11 +28,14 @@ describe('Shell navigation', () => {
       'Home',
       'Conversations',
       'Memory',
+      'Tasks',
       'Model manager',
       'Settings',
       'Devices',
       'Privacy & security',
     ])
-    expect(screen.getByText('Tasks').closest('[aria-disabled]')).toHaveTextContent('Phase 6')
+    expect(screen.getByText('Connected services').closest('[aria-disabled]')).toHaveTextContent(
+      'Phase 7',
+    )
   })
 })

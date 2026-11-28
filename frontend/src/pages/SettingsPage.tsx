@@ -100,6 +100,18 @@ export function SettingsPage() {
           />
           Ask me before saving a new memory
         </label>
+        <label className="mt-2 flex items-center gap-3 text-sm">
+          <input
+            type="checkbox"
+            checked={settings.privacy.confirm_all_actions}
+            onChange={(e) =>
+              void saveSettings({
+                privacy: { ...settings.privacy, confirm_all_actions: e.target.checked },
+              })
+            }
+          />
+          In tasks, also ask before opening apps or links and saving memories (file changes always ask)
+        </label>
         <VaultSettings settings={settings} save={saveSettings} />
       </Card>
     </div>

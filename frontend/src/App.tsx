@@ -13,18 +13,25 @@ import { MemoryPage } from './pages/MemoryPage'
 import { ModelManager } from './pages/ModelManager'
 import { Security } from './pages/Security'
 import { SettingsPage } from './pages/SettingsPage'
+import { TasksPage } from './pages/TasksPage'
 
 function SignedIn() {
-  const { link, settings } = useSession()
+  const { link, settings, pendingApprovals } = useSession()
   return (
     <VoiceProvider>
       <WakeWord />
       <Routes>
-        <Route element={<Shell link={link} name={settings?.assistant_name} />}>
+        <Route element={<Shell
+            link={link}
+            name={settings?.assistant_name}
+            badges={{ '/tasks': pendingApprovals }}
+          />}>
           <Route index element={<Home />} />
           <Route path="conversations" element={<Conversations />} />
           <Route path="conversations/:id" element={<Conversations />} />
           <Route path="memory" element={<MemoryPage />} />
+          <Route path="tasks" element={<TasksPage />} />
+          <Route path="tasks/:id" element={<TasksPage />} />
           <Route path="models" element={<ModelManager />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="devices" element={<Devices />} />

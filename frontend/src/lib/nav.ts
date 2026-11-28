@@ -9,7 +9,7 @@ export const NAV: NavItem[] = [
   { label: 'Home', to: '/' },
   { label: 'Conversations', to: '/conversations' },
   { label: 'Memory', to: '/memory' },
-  { label: 'Tasks', phase: 6 },
+  { label: 'Tasks', to: '/tasks' },
   { label: 'Connected services', phase: 7 },
   { label: 'Model manager', to: '/models' },
   { label: 'Settings', to: '/settings' },

@@ -39,6 +39,8 @@ export interface WakePrefs {
 export interface PrivacyPrefs {
   memory_enabled: boolean
   confirm_memories: boolean
+  /** In tasks, also ask before opening apps or links and saving memories (file changes always ask). */
+  confirm_all_actions: boolean
   vault_enabled: boolean
   vault_path: string | null
 }
@@ -233,6 +235,59 @@ export interface WakeModels {
   license_note: string
 }
 
+export type TaskStatus =
+  | 'pending'
+  | 'running'
+  | 'awaiting_approval'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+
+export interface TaskStepInfo {
+  id: string
+  seq: number
+  tool: string
+  args: Record<string, unknown>
+  risk: 'read' | 'write' | 'consequential'
+  status: 'queued' | 'pending_approval' | 'running' | 'succeeded' | 'failed' | 'declined' | 'skipped'
+  result: Record<string, unknown> | null
+  started_at: string
+  finished_at: string | null
+}
+
+export interface ApprovalInfo {
+  id: string
+  task_id: string
+  step_id: string | null
+  /** Plain-language description of the action, written by the server. */
+  action: string
+  details: { tool?: string; args?: Record<string, unknown>; risk?: string } | null
+  status: 'pending' | 'approved' | 'denied' | 'expired'
+  requested_at: string
+  resolved_at: string | null
+}
+
+export interface TaskInfo {
+  id: string
+  task_name: string
+  description: string | null
+  status: TaskStatus
+  created_at: string
+  updated_at: string
+  completed_at: string | null
+  final: string | null
+  error: string | null
+  steps: TaskStepInfo[]
+  approvals: ApprovalInfo[]
+}
+
+export interface AgentInfo {
+  name: string
+  device_id: string | null
+  tools: string[]
+  info: Record<string, unknown>
+}
+
 export interface MemoryInput {
   content: string
   category: MemoryCategory
@@ -290,6 +345,16 @@ export const endpoints = {
   packs: () => api.call<VoicePackInfo[]>('GET', '/voice/packs'),
   uploadPack: (form: FormData) => api.upload<VoicePackInfo>('/voice/packs', form),
   deletePack: (id: string) => api.call<void>('DELETE', `/voice/packs/${id}`),
+
+  tasks: () => api.call<TaskInfo[]>('GET', '/tasks'),
+  task: (id: string) => api.call<TaskInfo>('GET', `/tasks/${id}`),
+  createTask: (request: string, idempotency_key: string) =>
+    api.call<TaskInfo>('POST', '/tasks', { request, idempotency_key }),
+  cancelTask: (id: string) => api.call<TaskInfo>('POST', `/tasks/${id}/cancel`),
+  approvals: () => api.call<ApprovalInfo[]>('GET', '/approvals'),
+  decide: (id: string, approve: boolean) =>
+    api.call<TaskInfo>('POST', `/approvals/${id}`, { approve }),
+  agents: () => api.call<AgentInfo[]>('GET', '/agents'),
 
   wakeModels: () => api.call<WakeModels>('GET', '/wake/models'),
   uploadWakeModel: (form: FormData) => api.upload<{ id: string; phrase: string }>('/wake/models', form),

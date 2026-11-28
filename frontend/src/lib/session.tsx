@@ -21,6 +21,8 @@ interface SessionState {
   reloadCapabilities: () => Promise<void>
   saveSettings: (patch: Partial<Settings>) => Promise<Settings>
   can: (id: string) => boolean
+  /** Task steps waiting for the user's yes or no, across all tasks. */
+  pendingApprovals: number
 }
 
 const Ctx = createContext<SessionState | null>(null)
@@ -30,6 +32,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const rt = useMemo(() => new Realtime(api, { onState: setLink }), [])
   const [settings, setSettings] = useState<Settings | null>(null)
   const [capabilities, setCaps] = useState<Capability[]>([])
+  const [pendingApprovals, setPending] = useState(0)
 
   const reloadSettings = useCallback(async () => setSettings(await endpoints.settings()), [])
   const reloadCapabilities = useCallback(async () => setCaps(await endpoints.capabilities()), [])
@@ -38,6 +41,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setSettings(s)
     return s
   }, [])
+
+  useEffect(() => {
+    const load = () =>
+      endpoints
+        .approvals()
+        .then((a) => setPending(a.length))
+        .catch(() => {})
+    void load()
+    return rt.subscribe((ev) => {
+      if (ev.type === 'sync' && ev.entity === 'task') void load()
+    })
+  }, [rt])
 
   useEffect(() => {
     rt.start()
@@ -69,6 +84,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         reloadCapabilities,
         saveSettings,
         can,
+        pendingApprovals,
       }}
     >
       {children}
