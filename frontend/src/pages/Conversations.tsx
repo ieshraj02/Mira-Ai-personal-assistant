@@ -32,7 +32,9 @@ export function Conversations() {
   const loadConvs = useCallback(() => {
     endpoints.conversations().then(setConvs).catch(() => {})
   }, [])
-  useEffect(loadConvs, [loadConvs])
+  useEffect(() => {
+    loadConvs()
+  }, [loadConvs])
   useEffect(() => {
     if (!convId) {
       setMessages([])
@@ -53,7 +55,9 @@ export function Conversations() {
       }),
     [rt, convId, loadConvs],
   )
-  useEffect(() => bottom.current?.scrollIntoView({ behavior: 'smooth' }), [messages, live])
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages, live])
 
   // Voice transcripts arrive here when the voice system hands a final utterance to chat.
   const send = useCallback(

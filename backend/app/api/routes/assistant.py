@@ -110,6 +110,7 @@ async def get_capabilities(request: Request, principal: PrincipalDep, session: S
     return capabilities.compute(
         await key_service.configured(session, principal.user.id),
         wake_ready=wakeword.runtime_ready(request.app.state.settings),
+        local_voice=request.app.state.local_voice.status(),
     )
 
 

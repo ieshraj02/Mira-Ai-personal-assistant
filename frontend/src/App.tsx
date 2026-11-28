@@ -1,26 +1,43 @@
-import { useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Orb } from './components/Orb'
 import { Shell } from './components/Shell'
-import { api } from './lib/api'
+import { WakeWord } from './components/WakeWord'
 import { AuthProvider, useAuth } from './lib/auth'
-import { Realtime, type LinkState } from './lib/realtime'
+import { SessionProvider, useSession } from './lib/session'
+import { VoiceProvider } from './lib/voice/VoiceProvider'
 import { AuthPage } from './pages/AuthPage'
+import { Conversations } from './pages/Conversations'
 import { Devices } from './pages/Devices'
 import { Home } from './pages/Home'
+import { MemoryPage } from './pages/MemoryPage'
+import { ModelManager } from './pages/ModelManager'
 import { Security } from './pages/Security'
+import { SettingsPage } from './pages/SettingsPage'
+
+function SignedIn() {
+  const { link, settings } = useSession()
+  return (
+    <VoiceProvider>
+      <WakeWord />
+      <Routes>
+        <Route element={<Shell link={link} name={settings?.assistant_name} />}>
+          <Route index element={<Home />} />
+          <Route path="conversations" element={<Conversations />} />
+          <Route path="conversations/:id" element={<Conversations />} />
+          <Route path="memory" element={<MemoryPage />} />
+          <Route path="models" element={<ModelManager />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route path="devices" element={<Devices />} />
+          <Route path="security" element={<Security />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </VoiceProvider>
+  )
+}
 
 function Routed() {
   const { user, loading } = useAuth()
-  const [link, setLink] = useState<LinkState>('connecting')
-
-  useEffect(() => {
-    if (!user) return
-    const rt = new Realtime(api, { onState: setLink })
-    rt.start()
-    return () => rt.stop()
-  }, [user])
-
   if (loading) {
     return (
       <div className="grid min-h-full place-items-center">
@@ -30,14 +47,9 @@ function Routed() {
   }
   if (!user) return <AuthPage />
   return (
-    <Routes>
-      <Route element={<Shell link={link} />}>
-        <Route index element={<Home link={link} />} />
-        <Route path="devices" element={<Devices />} />
-        <Route path="security" element={<Security />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Route>
-    </Routes>
+    <SessionProvider>
+      <SignedIn />
+    </SessionProvider>
   )
 }
 

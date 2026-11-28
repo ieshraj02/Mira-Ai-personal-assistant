@@ -9,14 +9,14 @@ const LINK_STYLE: Record<LinkState, string> = {
   offline: 'bg-danger',
 }
 
-export function Shell({ link }: { link: LinkState }) {
+export function Shell({ link, name = 'MIRA' }: { link: LinkState; name?: string }) {
   const { user, logout } = useAuth()
   return (
     <div className="flex min-h-full flex-col md:flex-row">
       <aside className="glass flex shrink-0 flex-col gap-1 border-0 border-b p-4 md:w-64 md:border-r md:border-b-0">
         <div className="mb-4 flex items-center justify-between md:mb-8">
           <span className="font-display text-xl font-semibold tracking-[0.3em] text-frost">
-            MIRA
+            {name.toUpperCase()}
           </span>
           <span
             className="flex items-center gap-2 text-xs text-mist"
@@ -32,7 +32,7 @@ export function Shell({ link }: { link: LinkState }) {
               <NavLink
                 key={item.label}
                 to={item.to}
-                end
+                end={item.to === '/'}
                 className={({ isActive }) =>
                   `whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors ${
                     isActive

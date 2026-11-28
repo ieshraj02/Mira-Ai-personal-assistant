@@ -52,7 +52,7 @@ interface VoiceApi {
 
 const Ctx = createContext<VoiceApi | null>(null)
 
-type SttChoice = 'browser' | 'openai' | 'gemini' | null
+type SttChoice = 'browser' | 'local' | 'openai' | 'gemini' | null
 
 export function VoiceProvider({ children }: { children: ReactNode }) {
   const { settings, can } = useSession()
@@ -85,9 +85,12 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const sttChoice: SttChoice = useMemo(() => {
     const p = prefs?.stt_provider ?? 'auto'
     if (p === 'browser') return browserSttAvailable() ? 'browser' : null
+    if (p === 'local') return can('local_listening') ? 'local' : null
     if (p === 'openai' || p === 'gemini') return p
-    if (can('cloud_voice') && prefs?.provider === 'openai') return 'openai'
+    // Automatic: free options first (device recognition, then the server's faster-whisper).
     if (browserSttAvailable()) return 'browser'
+    if (can('local_listening')) return 'local'
+    if (can('cloud_voice') && prefs?.provider === 'gemini') return 'gemini'
     if (can('cloud_voice')) return 'openai'
     return null
   }, [prefs, can])
@@ -96,7 +99,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     typeof navigator === 'undefined' || !navigator.mediaDevices
       ? 'This device has no microphone access (needs HTTPS or localhost).'
       : sttChoice === null
-        ? 'No speech recognition available: use Chrome/Edge, or add an OpenAI or Gemini key.'
+        ? 'No speech recognition available: use Chrome/Edge, set up the free local recogniser ' +
+          'on the server, or add an OpenAI or Gemini key.'
         : null
 
   const ttsEngine = useCallback((): TtsEngine | null => {

@@ -3,7 +3,7 @@ import { api } from './api'
 
 export type Gender = 'feminine' | 'masculine' | 'neutral'
 export type RoutingMode = 'auto' | 'claude' | 'gemini'
-export type KeyProvider = 'anthropic' | 'gemini' | 'openai' | 'picovoice' | 'elevenlabs'
+export type KeyProvider = 'anthropic' | 'gemini' | 'openai' | 'elevenlabs'
 
 export interface Persona {
   humour: number
@@ -17,9 +17,9 @@ export interface Persona {
 }
 
 export interface VoicePrefs {
-  provider: 'browser' | 'openai' | 'gemini' | 'elevenlabs' | 'pack'
+  provider: 'browser' | 'local' | 'openai' | 'gemini' | 'elevenlabs' | 'pack'
   voice_id: string | null
-  stt_provider: 'auto' | 'browser' | 'openai' | 'gemini'
+  stt_provider: 'auto' | 'browser' | 'local' | 'openai' | 'gemini'
   speed: number
   style: string | null
   gender: Gender
@@ -30,9 +30,17 @@ export interface VoicePrefs {
 
 export interface WakePrefs {
   enabled: boolean
-  sensitivity: number
+  /** openWakeWord model: built-in id (e.g. "hey_jarvis") or an uploaded custom model id. */
+  model: string
+  threshold: number
   listen_timeout_s: number
-  keyword: string
+}
+
+export interface PrivacyPrefs {
+  memory_enabled: boolean
+  confirm_memories: boolean
+  vault_enabled: boolean
+  vault_path: string | null
 }
 
 export interface Settings {
@@ -42,7 +50,7 @@ export interface Settings {
   voice: VoicePrefs
   wake: WakePrefs
   models: { claude_model: string | null; gemini_model: string | null }
-  privacy: { memory_enabled: boolean; confirm_memories: boolean }
+  privacy: PrivacyPrefs
 }
 
 export interface KeyInfo {
@@ -52,7 +60,7 @@ export interface KeyInfo {
   verified_at: string | null
   last_error: string | null
   available_models: string[]
-  verification: 'verified' | 'unverified' | 'failed' | 'not_applicable' | 'none'
+  verification: 'verified' | 'unverified' | 'failed' | 'none'
 }
 
 export interface Capability {
@@ -144,6 +152,101 @@ export interface HistoryRow {
   estimated_cost: number | null
 }
 
+export type MemoryCategory =
+  | 'preference'
+  | 'project'
+  | 'fact'
+  | 'plan'
+  | 'command'
+  | 'style'
+  | 'session'
+
+export interface MemoryItem {
+  id: string
+  category: MemoryCategory
+  content: string
+  importance: number
+  status: 'active' | 'pending'
+  source: 'explicit' | 'extracted' | 'manual' | 'merged'
+  created_at: string
+  updated_at: string
+  expires_at: string | null
+  source_message_id: string | null
+  has_embedding: boolean
+}
+
+export interface VaultSyncResult {
+  written: number
+  imported: number
+  updated: number
+  deleted_notes: number
+  deleted_memories: number
+  skipped: string[]
+}
+
+export interface VaultStatus {
+  enabled: boolean
+  path: string | null
+  roots: string[]
+  status: { ok: boolean; error?: string; path?: string; last?: VaultSyncResult } | null
+  error: string | null
+}
+
+export interface VoiceInfo {
+  id: string
+  label: string
+  provider: string
+  gender: 'feminine' | 'masculine' | 'neutral' | 'unknown'
+  description: string | null
+}
+
+export interface VoiceProviderInfo {
+  voices: VoiceInfo[]
+  unavailable?: string | null
+  note?: string
+  model?: string
+  piper_available?: boolean
+  stt?: { available: boolean; model: string; reason: string | null }
+}
+
+export interface VoiceCatalog {
+  styles: { id: string; label: string }[]
+  providers: Record<'openai' | 'gemini' | 'elevenlabs' | 'local' | 'pack', VoiceProviderInfo>
+}
+
+export interface VoicePackInfo {
+  id: string
+  name: string
+  engine: string
+  gender: string
+  size_bytes: number
+  real_person: boolean
+  license: string | null
+  created_at: string
+}
+
+export interface WakeModels {
+  engine: 'openwakeword'
+  runtime_ready: boolean
+  builtin: { id: string; phrase: string; available: boolean }[]
+  custom: { id: string; phrase: string; created_at: string }[]
+  license_note: string
+}
+
+export interface MemoryInput {
+  content: string
+  category: MemoryCategory
+  importance?: number
+  ttl_days?: number | null
+}
+
+const q = (params: Record<string, string | undefined>) => {
+  const s = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v) s.set(k, v)
+  const str = s.toString()
+  return str ? `?${str}` : ''
+}
+
 export const endpoints = {
   settings: () => api.call<Settings>('GET', '/settings'),
   patchSettings: (patch: Partial<Settings>) => api.call<Settings>('PATCH', '/settings', patch),
@@ -165,12 +268,41 @@ export const endpoints = {
       `/models/usage?days=${days}`,
     ),
   modelHistory: (limit = 50) => api.call<HistoryRow[]>('GET', `/models/history?limit=${limit}`),
+
+  memories: (f: { q?: string; category?: string; status?: string } = {}) =>
+    api.call<MemoryItem[]>('GET', `/memories${q(f)}`),
+  searchMemories: (text: string) =>
+    api.call<MemoryItem[]>('GET', `/memories/search${q({ q: text })}`),
+  addMemory: (m: MemoryInput) => api.call<MemoryItem>('POST', '/memories', m),
+  editMemory: (id: string, patch: Partial<MemoryInput> & { clear_expiry?: boolean }) =>
+    api.call<MemoryItem>('PATCH', `/memories/${id}`, patch),
+  approveMemory: (id: string) => api.call<MemoryItem>('POST', `/memories/${id}/approve`),
+  deleteMemory: (id: string) => api.call<void>('DELETE', `/memories/${id}`),
+  deleteAllMemories: () =>
+    api.call<{ deleted: number }>('DELETE', '/memories?confirm=delete-all-memories'),
+  consolidateMemories: () =>
+    api.call<{ expired: number; merged: number }>('POST', '/memories/consolidate'),
+  exportMemories: () => api.call<unknown>('GET', '/memories/export'),
+  vaultStatus: () => api.call<VaultStatus>('GET', '/memories/vault'),
+  syncVault: () => api.call<VaultSyncResult>('POST', '/memories/vault/sync'),
+
+  voices: () => api.call<VoiceCatalog>('GET', '/voice/voices'),
+  packs: () => api.call<VoicePackInfo[]>('GET', '/voice/packs'),
+  uploadPack: (form: FormData) => api.upload<VoicePackInfo>('/voice/packs', form),
+  deletePack: (id: string) => api.call<void>('DELETE', `/voice/packs/${id}`),
+
+  wakeModels: () => api.call<WakeModels>('GET', '/wake/models'),
+  uploadWakeModel: (form: FormData) => api.upload<{ id: string; phrase: string }>('/wake/models', form),
+  deleteWakeModel: (id: string) => api.call<void>('DELETE', `/wake/models/${id}`),
+  wakeRuntimeFile: (name: 'melspectrogram' | 'embedding_model') =>
+    api.blob('GET', `/wake/runtime/${name}.onnx`),
+  wakeModelFile: (id: string) => api.blob('GET', `/wake/models/${encodeURIComponent(id)}/file`),
 }
 
 export const PROVIDER_LABEL: Record<string, string> = {
   anthropic: 'Claude',
   gemini: 'Gemini',
   openai: 'OpenAI',
-  picovoice: 'Picovoice',
+  local: 'Local (free)',
   elevenlabs: 'ElevenLabs',
 }

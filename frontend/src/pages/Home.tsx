@@ -1,17 +1,22 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Orb } from '../components/Orb'
+import { Pill } from '../components/ui'
 import { STATE_LABEL, type AssistantState } from '../lib/assistantState'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
-import type { LinkState } from '../lib/realtime'
+import { useSession } from '../lib/session'
+import { useVoice } from '../lib/voice/VoiceProvider'
 
 function greeting(d = new Date()) {
   const h = d.getHours()
   return h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
 }
 
-export function Home({ link }: { link: LinkState }) {
+export function Home() {
   const { user } = useAuth()
+  const { link, settings, capabilities } = useSession()
+  const voice = useVoice()
   const [checks, setChecks] = useState<Record<string, { status: string }> | null>(null)
 
   useEffect(() => {
@@ -21,39 +26,64 @@ export function Home({ link }: { link: LinkState }) {
       .catch(() => setChecks(null))
   }, [link])
 
-  const state: AssistantState = link === 'offline' ? 'error' : 'idle'
+  const state: AssistantState = link === 'offline' ? 'error' : voice.state
+  const name = settings?.assistant_name ?? 'MIRA'
+  const chatReady = capabilities.find((c) => c.id === 'chat')?.available
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col items-center pt-6 text-center md:pt-12">
-      <Orb state={state} />
+      <button
+        type="button"
+        aria-label={voice.state === 'idle' ? `Talk to ${name}` : 'Stop'}
+        onClick={() => (voice.state === 'idle' ? voice.startListening() : voice.abort())}
+        className="rounded-full focus-visible:outline-2 focus-visible:outline-cyan"
+      >
+        <Orb state={state} level={voice.level} />
+      </button>
       <h1 className="mt-6 font-display text-2xl font-light md:text-3xl">
         {greeting()}, {user?.username}.
       </h1>
       <p className="mt-2 text-mist">
         {link === 'offline'
           ? 'I’ve lost my connection to the server. Reconnecting…'
-          : STATE_LABEL[state] + '. Conversation arrives in Phase 2, voice in Phase 4.'}
+          : voice.transcript && voice.state !== 'idle'
+            ? `“${voice.transcript}”`
+            : chatReady
+              ? `${STATE_LABEL[state]}. Tap the orb to talk to ${name}, or open a conversation.`
+              : 'Add a Gemini or Claude key in Settings to start talking.'}
       </p>
+      {voice.error && <p className="mt-1 text-sm text-danger">{voice.error}</p>}
+      <div className="mt-4 flex gap-3 text-sm">
+        <Link to="/conversations" className="text-cyan underline">
+          Conversations
+        </Link>
+        {!chatReady && (
+          <Link to="/settings" className="text-cyan underline">
+            Settings
+          </Link>
+        )}
+      </div>
 
       <section aria-label="System status" className="glass mt-10 w-full rounded-2xl p-5 text-left">
         <h2 className="mb-3 text-xs uppercase tracking-wider text-mist">System status</h2>
         <ul className="grid gap-2 text-sm sm:grid-cols-3">
           <Status label="Realtime link" ok={link === 'online'} value={link} />
-          <Status
-            label="Database"
-            ok={checks?.database?.status === 'ok'}
-            value={checks?.database?.status ?? 'unknown'}
-          />
+          <Status label="Database" ok={checks?.database?.status === 'ok'} value={checks?.database?.status ?? 'unknown'} />
           <Status
             label="Vector memory store"
             ok={checks?.pgvector?.status === 'ok'}
             value={checks?.pgvector?.status ?? 'unknown'}
           />
         </ul>
-        <p className="mt-4 text-xs text-mist/80">
-          AI providers (Claude, Gemini), voice and wake word are not connected yet. They will show
-          here once configured with your API keys and verified.
-        </p>
+        <h2 className="mt-5 mb-2 text-xs uppercase tracking-wider text-mist">Features</h2>
+        <ul className="grid gap-1.5 text-sm sm:grid-cols-2">
+          {capabilities.map((c) => (
+            <li key={c.id} className="flex items-start gap-2" title={c.reason ?? undefined}>
+              <Pill ok={c.available}>{c.available ? 'On' : 'Off'}</Pill>
+              <span className={c.available ? '' : 'text-mist'}>{c.label}</span>
+            </li>
+          ))}
+        </ul>
       </section>
     </div>
   )

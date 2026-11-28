@@ -207,7 +207,7 @@ export function browserStt(cb: SttCallbacks, lang = navigator.language): SttSess
 export function serverStt(
   stream: MediaStream,
   cb: SttCallbacks,
-  provider: 'openai' | 'gemini',
+  provider: 'local' | 'openai' | 'gemini',
 ): SttSession & { endOfSpeech(): void } {
   const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((t) =>
     MediaRecorder.isTypeSupported(t),

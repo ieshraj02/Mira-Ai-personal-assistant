@@ -7,7 +7,12 @@ and translates; deeper reasoning, research synthesis and computer tasks are swit
 from app.schemas.settings import Capability
 
 
-def compute(keys: set[str], wake_ready: bool = False) -> list[Capability]:
+def compute(
+    keys: set[str], wake_ready: bool = False, local_voice: dict | None = None
+) -> list[Capability]:
+    local_voice = local_voice or {}
+    local_tts = local_voice.get("tts", {})
+    local_stt = local_voice.get("stt", {})
     claude, gemini = "anthropic" in keys, "gemini" in keys
     openai, eleven = "openai" in keys, "elevenlabs" in keys
 
@@ -52,6 +57,18 @@ def compute(keys: set[str], wake_ready: bool = False) -> list[Capability]:
             openai or gemini or eleven,
             "Add an OpenAI, Gemini or ElevenLabs key. Device voices and the free local voice "
             "still work without one.",
+        ),
+        cap(
+            "local_speech",
+            "Free offline voice (Piper)",
+            bool(local_tts.get("available")),
+            local_tts.get("reason") or "Not set up on the server.",
+        ),
+        cap(
+            "local_listening",
+            "Free offline speech recognition (faster-whisper)",
+            bool(local_stt.get("available")),
+            local_stt.get("reason") or "Not set up on the server.",
         ),
         cap(
             "wake_word",

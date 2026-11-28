@@ -310,6 +310,8 @@ async def test_local_voice_needs_no_key(client, registered, app, tmp_path):
     (voices / "orphan.onnx").write_bytes(b"x")  # no config: ignored
     v = (await client.get(f"{API}/voice/voices", headers=h)).json()["providers"]["local"]
     assert [x["id"] for x in v["voices"]] == ["en_US-lessac-medium"]
+    caps = {c["id"]: c for c in (await client.get(f"{API}/capabilities", headers=h)).json()}
+    assert caps["local_speech"]["available"] and caps["local_listening"]["available"]
     assert v["voices"][0]["gender"] == "unknown" and v["stt"]["model"] == "small"
     r = await client.post(
         f"{API}/voice/tts",

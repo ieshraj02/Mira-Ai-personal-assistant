@@ -24,7 +24,15 @@ describe('Shell navigation', () => {
     )
     const nav = screen.getByRole('navigation', { name: 'Main' })
     const links = Array.from(nav.querySelectorAll('a')).map((a) => a.textContent)
-    expect(links).toEqual(['Home', 'Devices', 'Privacy & security'])
-    expect(screen.getByText('Memory').closest('[aria-disabled]')).toHaveTextContent('Phase 3')
+    expect(links).toEqual([
+      'Home',
+      'Conversations',
+      'Memory',
+      'Model manager',
+      'Settings',
+      'Devices',
+      'Privacy & security',
+    ])
+    expect(screen.getByText('Tasks').closest('[aria-disabled]')).toHaveTextContent('Phase 6')
   })
 })

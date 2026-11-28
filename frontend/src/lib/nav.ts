@@ -7,14 +7,12 @@ export interface NavItem {
 
 export const NAV: NavItem[] = [
   { label: 'Home', to: '/' },
-  { label: 'Conversations', phase: 2 },
-  { label: 'Memory', phase: 3 },
+  { label: 'Conversations', to: '/conversations' },
+  { label: 'Memory', to: '/memory' },
   { label: 'Tasks', phase: 6 },
   { label: 'Connected services', phase: 7 },
-  { label: 'Model manager', phase: 2 },
-  { label: 'Voice', phase: 4 },
-  { label: 'Personality', phase: 3 },
+  { label: 'Model manager', to: '/models' },
+  { label: 'Settings', to: '/settings' },
   { label: 'Devices', to: '/devices' },
   { label: 'Privacy & security', to: '/security' },
 ]
-
