@@ -381,11 +381,10 @@ function WakeCard({
       <label className="flex items-center gap-3 text-sm">
         <input
           type="checkbox"
-          disabled={!ready}
           checked={wake.enabled}
           onChange={(e) => void save({ wake: { ...wake, enabled: e.target.checked } })}
         />
-        Listen for the wake word while this app is open
+        Hands-free: listen for the wake word while this app is open, and keep listening after each answer
       </label>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <label className="block space-y-1.5">

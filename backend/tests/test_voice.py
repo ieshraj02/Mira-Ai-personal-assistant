@@ -336,3 +336,30 @@ async def test_local_voice_needs_no_key(client, registered, app, tmp_path):
     app.state.settings.local_voice_idle_minutes = 0.0001
     local._whisper_used = 0
     assert local.unload_idle() and local._whisper is None
+
+
+def test_first_run_downloads_default_piper_voice(app, tmp_path, monkeypatch):
+    """With no voices installed, MIRA fetches the default Piper voice (official repository)."""
+    from app.voice import local as local_mod
+
+    app.state.settings.data_dir = str(tmp_path)
+    lv = app.state.local_voice
+    lv.piper = FakePiper([])
+    onnx, cfg = lv.voice_urls("en_US-lessac-medium")
+    assert onnx == (
+        "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/"
+        "en/en_US/lessac/medium/en_US-lessac-medium.onnx"
+    )
+    assert cfg == onnx + ".json"
+    fetched: list[str] = []
+
+    def fake_download(url, dest):
+        fetched.append(url)
+        dest.write_text("{}" if url.endswith(".json") else "onnx")
+
+    monkeypatch.setattr(local_mod, "_download", fake_download)
+    monkeypatch.setattr(local_mod, "whisper_installed", lambda: False)
+    assert lv.ensure_downloads() == ["piper:en_US-lessac-medium"]
+    assert fetched == [onnx, cfg]
+    assert [v.id for v in lv.piper_voices()] == ["en_US-lessac-medium"]
+    assert lv.ensure_downloads() == []  # already there

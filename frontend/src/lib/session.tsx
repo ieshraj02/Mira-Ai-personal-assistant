@@ -68,6 +68,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, [rt, reloadSettings, reloadCapabilities])
 
+  // While free local models are still downloading on the server's first run, check back so
+  // features switch on by themselves.
+  const warming = capabilities.some(
+    (c) =>
+      !c.available &&
+      ['chat', 'local_brain', 'local_speech', 'local_listening', 'wake_word'].includes(c.id),
+  )
+  useEffect(() => {
+    if (!warming) return
+    const id = setInterval(() => void reloadCapabilities().catch(() => {}), 20_000)
+    return () => clearInterval(id)
+  }, [warming, reloadCapabilities])
+
   const can = useCallback(
     (id: string) => capabilities.find((c) => c.id === id)?.available ?? false,
     [capabilities],

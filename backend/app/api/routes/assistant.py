@@ -112,6 +112,7 @@ async def get_capabilities(request: Request, principal: PrincipalDep, session: S
         wake_ready=wakeword.runtime_ready(request.app.state.settings),
         local_voice=request.app.state.local_voice.status(),
         connected=await request.app.state.integrations.connected(session, principal.user.id),
+        local_brain=request.app.state.local_brain.status(),
     )
 
 

@@ -101,6 +101,12 @@ fn talk(app: &AppHandle) {
     }
 }
 
+fn toggle_hands_free(app: &AppHandle) {
+    if let Some(w) = main_window(app) {
+        let _ = w.eval("window.dispatchEvent(new CustomEvent('mira:handsfree'))");
+    }
+}
+
 #[tauri::command]
 fn get_server(app: AppHandle) -> Option<String> {
     load_config(&app).server
@@ -125,6 +131,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
     let show_i = MenuItem::with_id(app, "show", "Show MIRA", true, None::<&str>)?;
     let talk_i = MenuItem::with_id(app, "talk", "Talk (Ctrl+Shift+Space)", true, None::<&str>)?;
+    let hands_i = MenuItem::with_id(app, "handsfree", "Hands-free on/off", true, None::<&str>)?;
     let server_i = MenuItem::with_id(app, "server", "Change server…", true, None::<&str>)?;
     let login_i = CheckMenuItem::with_id(
         app,
@@ -136,7 +143,12 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     )?;
     let sep = PredefinedMenuItem::separator(app)?;
     let quit_i = MenuItem::with_id(app, "quit", "Quit MIRA", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show_i, &talk_i, &server_i, &login_i, &sep, &quit_i])?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &show_i, &talk_i, &hands_i, &server_i, &login_i, &sep, &quit_i,
+        ],
+    )?;
 
     let login_item = login_i.clone();
     TrayIconBuilder::with_id("mira")
@@ -147,6 +159,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "show" => show(app),
             "talk" => talk(app),
+            "handsfree" => toggle_hands_free(app),
             "server" => {
                 show(app);
                 if let Some(w) = main_window(app) {

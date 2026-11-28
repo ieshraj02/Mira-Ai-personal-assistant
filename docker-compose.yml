@@ -1,4 +1,7 @@
-# MIRA on one machine: PostgreSQL with pgvector plus the MIRA server (API + web app).
+# MIRA on one machine: PostgreSQL with pgvector, the MIRA server (API + web app), and Ollama
+# for the free built-in model. Free local voice (Piper + Whisper) is included in the image.
+# On first start MIRA downloads its free models (a few GB in all); features switch on as they
+# arrive.
 #
 #   cp .env.docker.example .env      # then fill in the two secrets
 #   docker compose up -d
@@ -28,21 +31,32 @@ services:
     build:
       context: .
       args:
-        MIRA_EXTRAS: ${MIRA_EXTRAS:-}
+        MIRA_EXTRAS: ${MIRA_EXTRAS:-local-voice}
     depends_on:
       db:
         condition: service_healthy
+      ollama:
+        condition: service_started
     env_file:
       - path: .env
         required: false
     environment:
       MIRA_DATABASE_URL: postgresql+asyncpg://mira:${MIRA_DB_PASSWORD:-mira}@db:5432/mira
+      MIRA_LOCAL_LLM_URL: http://ollama:11434
     ports:
       - "${MIRA_PORT:-8000}:8000"
     volumes:
       - mira-data:/data
     restart: unless-stopped
 
+  ollama:
+    # Runs the free built-in model when nobody has added an API key. CPU only by default.
+    image: ollama/ollama:0.40.19
+    volumes:
+      - mira-ollama:/root/.ollama
+    restart: unless-stopped
+
 volumes:
   mira-db:
   mira-data:
+  mira-ollama:

@@ -8,11 +8,10 @@ Both are optional (`uv sync --extra local-voice`) and need no API key. They're t
 - Models load on first use and are unloaded after `local_voice_idle_minutes` of no use.
 - One local job runs at a time, so a burst of requests can't pin every core.
 
-Piper voices are files the admin puts in `<data_dir>/piper-voices/` (an `X.onnx` plus
-`X.onnx.json`), for example with:
-    uv run python -m piper.download_voices en_US-lessac-medium --data-dir data/piper-voices
-Whisper downloads its model from Hugging Face on first use, or set
-MIRA_LOCAL_STT_MODEL to a local folder for fully offline use.
+Piper voices live in `<data_dir>/piper-voices/` (an `X.onnx` plus `X.onnx.json`). On first run
+MIRA downloads MIRA_LOCAL_TTS_VOICE (default en_US-lessac-medium) from the official
+rhasspy/piper-voices repository, and fetches the Whisper model ahead of first use. Set
+MIRA_AUTO_DOWNLOAD=false and MIRA_LOCAL_STT_MODEL to a local folder for fully offline use.
 """
 
 from __future__ import annotations
@@ -29,6 +28,18 @@ from app.ai.types import ProviderError
 from app.core.config import Settings
 from app.voice.catalog import Voice
 from app.voice.packs import Manifest, PiperEngine
+
+PIPER_VOICES = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0"
+
+
+def _download(url: str, dest: Path) -> None:
+    import urllib.request
+
+    tmp = dest.with_name(dest.name + ".part")
+    with urllib.request.urlopen(url, timeout=60) as r, open(tmp, "wb") as f:  # noqa: S310 - fixed https URL
+        while chunk := r.read(1 << 16):
+            f.write(chunk)
+    tmp.replace(dest)
 
 
 def whisper_installed() -> bool:
@@ -68,6 +79,41 @@ class LocalVoice:
         self._whisper_used = 0.0
         self._load_lock = threading.Lock()
         self._job = asyncio.Semaphore(1)
+        self.downloading = False
+
+    # ---- first-run downloads -------------------------------------------------------------
+
+    def voice_urls(self, voice_id: str) -> tuple[str, str]:
+        """Official Piper voice files on Hugging Face, e.g. en_US-lessac-medium ->
+        en/en_US/lessac/medium/en_US-lessac-medium.onnx (pinned to the v1.0.0 tag)."""
+        locale, name, quality = voice_id.split("-", 2)
+        lang = locale.split("_")[0]
+        base = f"{PIPER_VOICES}/{lang}/{locale}/{name}/{quality}/{voice_id}.onnx"
+        return base, base + ".json"
+
+    def ensure_downloads(self) -> list[str]:
+        """Fetch a default Piper voice and the Whisper model if they're missing. Blocking."""
+        done: list[str] = []
+        self.downloading = True
+        try:
+            if self.piper.available() and not self.piper_voices():
+                voice = self.settings.local_tts_voice
+                self.voices_dir.mkdir(parents=True, exist_ok=True)
+                for url in self.voice_urls(voice):
+                    dest = self.voices_dir / url.rsplit("/", 1)[1]
+                    _download(url, dest)
+                done.append(f"piper:{voice}")
+            if whisper_installed() and not Path(self.settings.local_stt_model).exists():
+                from faster_whisper import download_model
+
+                download_model(
+                    self.settings.local_stt_model,
+                    cache_dir=str(Path(self.settings.data_dir) / "whisper"),
+                )
+                done.append(f"whisper:{self.settings.local_stt_model}")
+        finally:
+            self.downloading = False
+        return done
 
     # ---- availability --------------------------------------------------------------------
 
@@ -94,13 +140,15 @@ class LocalVoice:
         return out
 
     def status(self) -> dict:
-        piper_ok = PiperEngine.available()
+        piper_ok = self.piper.available()
         voices = self.piper_voices() if piper_ok else []
         tts_reason = None
         if not piper_ok:
             tts_reason = "Piper isn't installed on the server (uv sync --extra local-voice)."
         elif not voices:
-            tts_reason = f"No Piper voices in {self.voices_dir} yet."
+            tts_reason = f"No Piper voices in {self.voices_dir} yet" + (
+                " (downloading one now)." if self.downloading else "."
+            )
         stt_ok = whisper_installed()
         return {
             "tts": {"available": piper_ok and bool(voices), "reason": tts_reason},
@@ -128,7 +176,12 @@ class LocalVoice:
     # ---- speech --------------------------------------------------------------------------
 
     async def synthesize(self, text: str, voice_id: str, speed: float) -> bytes:
-        voice = next((v for v in self.piper_voices() if v.id == voice_id), None)
+        voices = self.piper_voices()
+        # No choice made yet: use the configured default voice, else the first installed one.
+        voice_id = voice_id or self.settings.local_tts_voice
+        voice = next((v for v in voices if v.id == voice_id), None)
+        if voice is None and voice_id == self.settings.local_tts_voice and voices:
+            voice = voices[0]
         if voice is None:
             raise ProviderError("local", "model_not_found", f"Piper voice {voice_id} not found")
         async with self._job:

@@ -68,6 +68,15 @@ class Settings(BaseSettings):
     local_stt_model: str = "small"
     local_voice_threads: int = 2
     local_voice_idle_minutes: int = 15
+    # Piper voice downloaded automatically on first run when no voices are installed.
+    local_tts_voice: str = "en_US-lessac-medium"
+
+    # Built-in brain for people with no API keys: a small model served by Ollama (free, local).
+    # Empty URL turns it off. The model is pulled automatically on first run.
+    local_llm_url: str = "http://localhost:11434"
+    local_llm_model: str = "llama3.2:3b"
+    # Download free local models (wake word, Piper voice, Whisper, the built-in brain) on start.
+    auto_download: bool = True
 
     # Embedding dimension used by the memories.embedding column (fixed by migration 0001).
     embedding_dimensions: int = 1536

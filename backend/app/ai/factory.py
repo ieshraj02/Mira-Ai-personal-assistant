@@ -2,6 +2,7 @@
 
 from app.ai.anthropic_provider import AnthropicProvider
 from app.ai.gemini_provider import GeminiProvider
+from app.ai.local_brain import LocalBrain
 from app.ai.types import Provider, ProviderError
 
 # Providers MIRA can chat with. Others (openai, elevenlabs) are used for voice.
@@ -9,7 +10,16 @@ CHAT_PROVIDERS = ("anthropic", "gemini")
 
 
 class ProviderFactory:
+    def __init__(self, local: LocalBrain | None = None) -> None:
+        # The built-in brain (Ollama). Used when someone has no keys, or as a last fallback.
+        self.local = local
+
+    def local_ready(self) -> bool:
+        return bool(self.local and self.local.ready)
+
     def chat(self, name: str, api_key: str) -> Provider:
+        if name == "local" and self.local:
+            return self.local.provider()
         if name == "anthropic":
             return AnthropicProvider(api_key)
         if name == "gemini":

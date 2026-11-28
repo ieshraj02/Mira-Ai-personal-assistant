@@ -27,6 +27,14 @@ storage, authenticated WebSocket, React web shell.
 | Usage, latency and cost tracking; model manager page | Done (cost is left empty when a price is unknown) |
 | Per-person API keys page, keys encrypted, never shown again | Done |
 
+## Since Phase 9: no keys needed, hands-free
+
+| Item | Status |
+|---|---|
+| Free built-in model through Ollama when no keys are set (default llama3.2:3b), pulled automatically, labelled as less capable; also the last fallback when cloud providers fail | Done, untested with a real model (Ollama's model registry is blocked from the build environment; checked against a stand-in that speaks Ollama's API, including in the browser) |
+| Free local voice is the default ("Automatic" voice); Piper voice and Whisper model download on first run | Done, untested live (Hugging Face blocked here) |
+| Hands-free switch on Home, in chat and in the desktop tray; saved per person | Done, checked in the browser; wake word on real speech untested |
+
 ## Phase 3: Personality and memory
 
 | Item | Status |

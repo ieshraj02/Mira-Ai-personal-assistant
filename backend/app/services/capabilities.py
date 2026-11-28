@@ -12,8 +12,11 @@ def compute(
     wake_ready: bool = False,
     local_voice: dict | None = None,
     connected: list[str] | None = None,
+    local_brain: dict | None = None,
 ) -> list[Capability]:
     local_voice = local_voice or {}
+    brain = local_brain or {}
+    brain_ok = bool(brain.get("available"))
     local_tts = local_voice.get("tts", {})
     local_stt = local_voice.get("stt", {})
     claude, gemini = "anthropic" in keys, "gemini" in keys
@@ -23,7 +26,20 @@ def compute(
         return Capability(id=id_, label=label, available=ok, reason=None if ok else why)
 
     return [
-        cap("chat", "Conversation", claude or gemini, "Add a Gemini or Claude API key."),
+        cap(
+            "chat",
+            "Conversation",
+            claude or gemini or brain_ok,
+            "Add a Gemini or Claude API key, or wait for the free built-in model to download."
+            if brain.get("progress") is not None
+            else "Add a Gemini or Claude API key, or install Ollama for the free built-in model.",
+        ),
+        cap(
+            "local_brain",
+            f"Free built-in model ({brain.get('model') or 'offline'}), basic answers only",
+            brain_ok,
+            brain.get("reason") or "Not set up on the server.",
+        ),
         cap(
             "web_search",
             "Live web answers with sources",

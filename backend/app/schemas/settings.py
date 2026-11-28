@@ -26,10 +26,12 @@ class Persona(BaseModel):
 class VoicePrefs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # "auto": the free local voice (Piper) when the server has it, else the device's voices.
     # "browser" uses voices installed on the device; others need keys or a voice pack.
-    provider: Literal["browser", "local", "openai", "gemini", "elevenlabs", "pack"] = "browser"
+    provider: Literal["auto", "browser", "local", "openai", "gemini", "elevenlabs", "pack"] = "auto"
     voice_id: str | None = Field(None, max_length=200)
-    # Speech recognition: "auto" picks the browser engine where available, else a cloud key.
+    # Speech recognition: "auto" prefers the free local recogniser (faster-whisper) on the
+    # server, then the browser's engine, then a cloud key.
     stt_provider: Literal["auto", "browser", "local", "openai", "gemini"] = "auto"
     speed: float = Field(1.0, ge=0.5, le=2.0)
     style: str | None = Field(None, max_length=40)

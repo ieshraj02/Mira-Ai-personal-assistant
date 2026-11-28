@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.factory import ProviderFactory
-from app.ai.router import RouteDecision, decide
+from app.ai.router import RouteDecision, classify, decide
 from app.ai.types import (
     ChatMessage,
     Completion,
@@ -36,7 +36,13 @@ MemoryHook = Callable[[AsyncSession, uuid.UUID, str], Awaitable[list[str]]]
 AfterTurnHook = Callable[[AsyncSession, uuid.UUID, uuid.UUID, str, str], Awaitable[None]]
 
 HISTORY_LIMIT = 24
-PROVIDER_LABEL = {"anthropic": "Claude", "gemini": "Gemini"}
+PROVIDER_LABEL = {"anthropic": "Claude", "gemini": "Gemini", "local": "Built-in model"}
+
+LOCAL_NOTE = (
+    "You are running on MIRA's small built-in offline model because no Claude or Gemini key "
+    "is set up. You have no web access and limited knowledge: keep answers short, say plainly "
+    "when something is beyond you, and never invent live facts such as news, prices or weather."
+)
 
 
 async def _noop(_: dict[str, Any]) -> None:
@@ -64,7 +70,13 @@ class Orchestrator:
         self.memory_hook = memory_hook
         self.after_turn = after_turn
 
+    def _local_ready(self) -> bool:
+        return bool(getattr(self.factory, "local_ready", lambda: False)())
+
     def _model_for(self, provider: str, prefs) -> str:
+        if provider == "local":
+            local = getattr(self.factory, "local", None)
+            return local.model if local else "local"
         if provider == "anthropic":
             return prefs.claude_model or self.settings.default_claude_model
         return prefs.gemini_model or self.settings.default_gemini_model
@@ -90,26 +102,45 @@ class Orchestrator:
         prefs = await settings_service.load(session, user_id)
         keys = await key_service.configured(session, user_id)
         available = keys & {"anthropic", "gemini"}
-        if not available:
-            raise ChatError(
-                "No AI provider is set up yet. Add a Gemini or Claude API key in Settings."
-            )
+        local_ok = self._local_ready()
         effective_mode = mode or prefs.routing_mode
-        classification_stats = await usage.provider_stats(session, user_id, "chat")
-        decision = decide(text, effective_mode, available, classification_stats)
-        if decision.category != "chat":
-            decision = decide(
-                text,
-                effective_mode,
-                available,
-                await usage.provider_stats(session, user_id, decision.category),
+        if not available:
+            if not local_ok:
+                raise ChatError(
+                    "No AI is set up yet. Add a Gemini or Claude API key in Settings, or "
+                    "install Ollama on the server for the free built-in model."
+                )
+            c = classify(text)
+            decision = RouteDecision(
+                "local",
+                c.category,
+                c.complexity,
+                ["local"],
+                web_search=False,
+                collaborate=False,
+                reasons=["no API keys: free built-in model"],
+                limited="Answered by the free built-in model. Add a Gemini or Claude key for "
+                "much better answers and live web search.",
             )
-        if not decision.providers:
-            wanted = "Claude" if effective_mode == "claude" else "Gemini"
-            raise ChatError(
-                f"{wanted}-only mode is on, but no {wanted} key is configured. "
-                "Add the key in Settings or switch to automatic mode."
-            )
+        else:
+            classification_stats = await usage.provider_stats(session, user_id, "chat")
+            decision = decide(text, effective_mode, available, classification_stats)
+            if decision.category != "chat":
+                decision = decide(
+                    text,
+                    effective_mode,
+                    available,
+                    await usage.provider_stats(session, user_id, decision.category),
+                )
+            if not decision.providers:
+                wanted = "Claude" if effective_mode == "claude" else "Gemini"
+                raise ChatError(
+                    f"{wanted}-only mode is on, but no {wanted} key is configured. "
+                    "Add the key in Settings or switch to automatic mode."
+                )
+            if local_ok and effective_mode == "auto":
+                # Last resort if every cloud provider fails (offline, quota, bad key).
+                decision.providers = [*decision.providers, "local"]
         await emit({"type": "route", **_route_public(decision)})
 
         history = await self._history(session, conv.id)
@@ -127,7 +158,7 @@ class Orchestrator:
                 timezone=timezone,
                 voice_mode=voice_mode,
                 memories=memories,
-                capabilities_note=decision.limited,
+                capabilities_note=LOCAL_NOTE if decision.mode == "local" else decision.limited,
             ),
         )
 
@@ -137,6 +168,7 @@ class Orchestrator:
         secrets = {
             p: await key_service.get_secret(session, self.box, user_id, p) for p in available
         }
+        secrets["local"] = ""
 
         if decision.collaborate:
             research = await self._gather(

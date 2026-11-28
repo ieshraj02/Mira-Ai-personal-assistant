@@ -54,14 +54,28 @@ const Ctx = createContext<VoiceApi | null>(null)
 
 type SttChoice = 'browser' | 'local' | 'openai' | 'gemini' | null
 
+/** "auto" voice: the free Piper voice on the server when it's ready, else the device's voices. */
+export function resolveVoice(prefs: VoicePrefs, localReady: boolean): VoicePrefs {
+  if (prefs.provider !== 'auto') return prefs
+  return localReady ? { ...prefs, provider: 'local', voice_id: null } : { ...prefs, provider: 'browser' }
+}
+
 export function VoiceProvider({ children }: { children: ReactNode }) {
-  const { settings, can } = useSession()
+  const { settings, can, saveSettings } = useSession()
   const prefs = settings?.voice
   const [state, setState] = useState<VoiceState>('idle')
   const [level, setLevel] = useState(0)
   const [transcript, setTranscript] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [handsFree, setHandsFree] = useState(false)
+  // Hands-free is a saved setting (it follows you across devices) and also turns on the wake word.
+  const handsFree = settings?.wake.enabled ?? false
+  const setHandsFree = useCallback(
+    (on: boolean) => {
+      if (!settings) return
+      void saveSettings({ wake: { ...settings.wake, enabled: on } }).catch(() => {})
+    },
+    [settings, saveSettings],
+  )
 
   const utterance = useRef(new Set<(t: string) => void>())
   const bargeIn = useRef(new Set<() => void>())
@@ -87,9 +101,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     if (p === 'browser') return browserSttAvailable() ? 'browser' : null
     if (p === 'local') return can('local_listening') ? 'local' : null
     if (p === 'openai' || p === 'gemini') return p
-    // Automatic: free options first (device recognition, then the server's faster-whisper).
-    if (browserSttAvailable()) return 'browser'
+    // Automatic: free options first. The server's faster-whisper is private and works in the
+    // desktop app too; the browser's engine is the fallback (Chrome sends audio to Google).
     if (can('local_listening')) return 'local'
+    if (browserSttAvailable()) return 'browser'
     if (can('cloud_voice') && prefs?.provider === 'gemini') return 'gemini'
     if (can('cloud_voice')) return 'openai'
     return null
@@ -99,15 +114,21 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     typeof navigator === 'undefined' || !navigator.mediaDevices
       ? 'This device has no microphone access (needs HTTPS or localhost).'
       : sttChoice === null
-        ? 'No speech recognition available: use Chrome/Edge, set up the free local recogniser ' +
-          'on the server, or add an OpenAI or Gemini key.'
+        ? 'Speech recognition is still getting ready: the free local recogniser downloads on ' +
+          "the server's first run. You can also use Chrome or Edge, or add an OpenAI or Gemini key."
         : null
 
+  const localReady = can('local_speech')
+  const voicePrefs = useMemo(
+    () => (prefs ? resolveVoice(prefs, localReady) : undefined),
+    [prefs, localReady],
+  )
+
   const ttsEngine = useCallback((): TtsEngine | null => {
-    if (!prefs) return null
-    if (prefs.provider === 'browser') return browserTtsAvailable() ? new BrowserTts() : null
+    if (!voicePrefs) return null
+    if (voicePrefs.provider === 'browser') return browserTtsAvailable() ? new BrowserTts() : null
     return new ServerTts()
-  }, [prefs])
+  }, [voicePrefs])
 
   const releaseMic = useCallback(() => {
     vad.current?.close()
@@ -162,10 +183,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     while (queue.current.length) {
       const next = queue.current.shift()!
       const engine = tts.current ?? ttsEngine()
-      if (!engine || !prefs) break
+      if (!engine || !voicePrefs) break
       tts.current = engine
       try {
-        await engine.speak(next, prefs)
+        await engine.speak(next, voicePrefs)
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Speech playback failed.')
         queue.current = []
@@ -174,7 +195,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     }
     playing.current = false
     if (finished.current && stateRef.current === 'speaking') afterTurn()
-  }, [ttsEngine, prefs, stopSpeaking, afterTurn])
+  }, [ttsEngine, voicePrefs, stopSpeaking, afterTurn])
 
   const startListening = useCallback(async () => {
     if (unavailableReason) {
@@ -211,8 +232,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       onEnd: () => {
         stt.current = null
         if (stateRef.current === 'listening') {
+          // Nothing said: end the conversation. In hands-free mode the wake word takes over.
           set('idle')
-          if (!handsFree) releaseMic()
+          releaseMic()
         }
       },
     }
@@ -285,11 +307,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const speak = useCallback(
     async (text: string, override?: Partial<VoicePrefs>) => {
       if (!prefs) return
-      const p = { ...prefs, ...override }
+      const p = resolveVoice({ ...prefs, ...override }, localReady)
       const engine = p.provider === 'browser' ? new BrowserTts() : new ServerTts()
       await engine.speak(text, p)
     },
-    [prefs],
+    [prefs, localReady],
   )
 
   useEffect(() => () => releaseMic(), [releaseMic])

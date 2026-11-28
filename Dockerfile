@@ -1,7 +1,7 @@
 # MIRA server: the API plus the built web app on one port.
 #   docker compose up -d          (see docker-compose.yml)
-# Optional free local voice (Piper + faster-whisper, larger image):
-#   docker compose build --build-arg MIRA_EXTRAS=local-voice
+# Free local voice (Piper + faster-whisper) is included by default. For a smaller image without
+# it: docker compose build --build-arg MIRA_EXTRAS=
 
 # ---- web app ---------------------------------------------------------------------------------
 FROM node:22-bookworm-slim AS web
@@ -14,7 +14,7 @@ RUN npm run build
 # ---- API -------------------------------------------------------------------------------------
 FROM python:3.13-slim-bookworm AS api
 RUN pip install --no-cache-dir uv==0.11.32
-ARG MIRA_EXTRAS=""
+ARG MIRA_EXTRAS="local-voice"
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/venv \
     PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1
 WORKDIR /app

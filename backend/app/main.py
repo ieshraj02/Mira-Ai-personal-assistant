@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.ai.factory import ProviderFactory
+from app.ai.local_brain import LocalBrain
 from app.ai.orchestrator import Orchestrator
 from app.api.routes import (
     assistant,
@@ -22,6 +23,7 @@ from app.api.routes import (
     voice,
     ws,
 )
+from app.bootstrap import first_run
 from app.core.config import Settings, get_settings
 from app.core.ratelimit import SlidingWindowLimiter
 from app.db.session import make_engine, make_sessionmaker
@@ -57,8 +59,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.local_voice.unload_idle()
 
         unloader = asyncio.create_task(unload_idle_models())
+        background = [
+            asyncio.create_task(first_run(settings, app.state.local_voice)),
+            asyncio.create_task(app.state.local_brain.watch()),
+        ]
         yield
         unloader.cancel()
+        for task in background:
+            task.cancel()
         reminder_loop.cancel()
         await app.state.tasks.drain()
         await app.state.memory.stop()
@@ -69,7 +77,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.auth_limiter = SlidingWindowLimiter(settings.auth_rate_limit_per_minute)
     app.state.log = log
     app.state.hub = ws.Hub()
-    app.state.providers = ProviderFactory()
+    app.state.local_brain = LocalBrain(settings)
+    app.state.providers = ProviderFactory(app.state.local_brain)
     app.state.memory = MemoryRuntime(settings, lambda: app.state.orchestrator.factory)
     app.state.orchestrator = Orchestrator(
         settings,

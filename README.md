@@ -5,8 +5,11 @@ behind one router, and tasks that act on your PC, calendar and email, always ask
 anything consequential. Runs on your own server, used from the browser, a Windows desktop app,
 and Android or iOS.
 
-Everything is free and self-hosted except the AI APIs, and each person brings their own keys.
-Gemini alone is enough for chat and voice; tasks need a Claude key.
+Everything is free and self-hosted. **No API keys are needed to talk to it:** MIRA downloads a
+small free model (through Ollama) plus free local voice (Piper and Whisper) on first run. Those
+answers are basic, so each person can add their own Gemini or Claude key for much better ones;
+tasks on your PC, calendar and email need a Claude key. Turn on **Hands-free** on the Home
+screen (or from the desktop app's tray) to talk without touching anything.
 
 > **Status:** all nine phases are built and tested with mocks and real local services. Several
 > parts have never run against the real thing (live AI keys, Windows, a phone, a Google or

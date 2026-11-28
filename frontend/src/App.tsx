@@ -3,6 +3,7 @@ import { Orb } from './components/Orb'
 import { ReminderAlerts } from './components/ReminderAlerts'
 import { Shell } from './components/Shell'
 import { WakeWord } from './components/WakeWord'
+import { HandsFreeListener } from './components/HandsFree'
 import { AuthProvider, useAuth } from './lib/auth'
 import { SessionProvider, useSession } from './lib/session'
 import { VoiceProvider } from './lib/voice/VoiceProvider'
@@ -23,6 +24,7 @@ function SignedIn() {
   return (
     <VoiceProvider>
       <WakeWord />
+      <HandsFreeListener />
       <ReminderAlerts />
       <Routes>
         <Route element={<Shell

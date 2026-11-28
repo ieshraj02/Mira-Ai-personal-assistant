@@ -156,7 +156,7 @@ class TtsIn(BaseModel):
 
 @router.post("/voice/tts")
 async def tts(body: TtsIn, request: Request, principal: PrincipalDep, session: SessionDep):
-    if not body.voice_id:
+    if not body.voice_id and body.provider != "local":  # local uses its default voice
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose a voice first.")
     try:
         if body.provider == "pack":

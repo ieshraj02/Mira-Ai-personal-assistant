@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Orb } from '../components/Orb'
 import { Pill } from '../components/ui'
+import { HandsFreeSwitch } from '../components/HandsFree'
 import { STATE_LABEL, type AssistantState } from '../lib/assistantState'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -33,7 +34,11 @@ export function Home() {
         ? 'awaiting_approval'
         : voice.state
   const name = settings?.assistant_name ?? 'MIRA'
-  const chatReady = capabilities.find((c) => c.id === 'chat')?.available
+  const chatCap = capabilities.find((c) => c.id === 'chat')
+  const chatReady = chatCap?.available
+  const has = (id: string) => capabilities.find((c) => c.id === id)?.available
+  // No Claude or Gemini key: answers come from the small free model on the server.
+  const builtInOnly = chatReady && has('local_brain') && !has('web_search') && !has('deep_reasoning')
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col items-center pt-6 text-center md:pt-12">
@@ -55,8 +60,17 @@ export function Home() {
             ? `“${voice.transcript}”`
             : chatReady
               ? `${STATE_LABEL[state]}. Tap the orb to talk to ${name}, or open a conversation.`
-              : 'Add a Gemini or Claude key in Settings to start talking.'}
+              : (chatCap?.reason ?? 'Getting ready…')}
       </p>
+      {builtInOnly && (
+        <p className="mt-2 max-w-md text-xs text-amber-300">
+          Using the free built-in model: fine for everyday chat, but slower and much less capable.
+          Add a Gemini or Claude key in Settings for better answers and live web search.
+        </p>
+      )}
+      <div className="mt-5">
+        <HandsFreeSwitch />
+      </div>
       {voice.error && <p className="mt-1 text-sm text-danger">{voice.error}</p>}
       {pendingApprovals > 0 && (
         <Link to="/tasks" className="mt-2 text-sm text-amber-300 underline">

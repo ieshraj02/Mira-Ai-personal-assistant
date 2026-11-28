@@ -25,6 +25,8 @@ os.environ.update(
     MIRA_JWT_SECRET="test-secret-" + "x" * 40,
     MIRA_SECRET_ENCRYPTION_KEY=Fernet.generate_key().decode(),
     MIRA_AUTH_RATE_LIMIT_PER_MINUTE="1000",
+    MIRA_AUTO_DOWNLOAD="false",
+    MIRA_LOCAL_LLM_URL="",
 )
 
 from app.core.config import Settings  # noqa: E402

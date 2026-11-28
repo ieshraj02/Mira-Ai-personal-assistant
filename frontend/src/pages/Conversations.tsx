@@ -1,3 +1,4 @@
+import { HandsFreeSwitch } from '../components/HandsFree'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -259,6 +260,7 @@ export function Conversations() {
             className="max-h-40 flex-1 resize-none bg-transparent px-2 py-2 outline-none placeholder:text-mist/60"
           />
           <MicButton />
+          <HandsFreeSwitch compact />
           {live || pending ? (
             <button
               type="button"

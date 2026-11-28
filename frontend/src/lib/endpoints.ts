@@ -17,7 +17,7 @@ export interface Persona {
 }
 
 export interface VoicePrefs {
-  provider: 'browser' | 'local' | 'openai' | 'gemini' | 'elevenlabs' | 'pack'
+  provider: 'auto' | 'browser' | 'local' | 'openai' | 'gemini' | 'elevenlabs' | 'pack'
   voice_id: string | null
   stt_provider: 'auto' | 'browser' | 'local' | 'openai' | 'gemini'
   speed: number
@@ -426,6 +426,6 @@ export const PROVIDER_LABEL: Record<string, string> = {
   anthropic: 'Claude',
   gemini: 'Gemini',
   openai: 'OpenAI',
-  local: 'Local (free)',
+  local: 'Built-in model (free)',
   elevenlabs: 'ElevenLabs',
 }

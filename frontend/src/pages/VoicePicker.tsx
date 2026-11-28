@@ -17,6 +17,7 @@ import { listAudioDevices } from '../lib/voice/vad'
 type Tab = VoicePrefs['provider']
 
 const TABS: { id: Tab; label: string; free?: boolean }[] = [
+  { id: 'auto', label: 'Automatic', free: true },
   { id: 'browser', label: 'This device', free: true },
   { id: 'local', label: 'Local (Piper)', free: true },
   { id: 'gemini', label: 'Gemini' },
@@ -56,9 +57,9 @@ export function VoicePicker({
 
   const update = (patch: Partial<VoicePrefs>) => save({ voice: { ...v, ...patch } })
 
-  const info = tab === 'browser' ? null : catalog?.providers[tab]
+  const info = tab === 'browser' || tab === 'auto' ? null : catalog?.providers[tab]
   const voices = useMemo(() => {
-    const all = tab === 'browser' ? device : (info?.voices ?? [])
+    const all = tab === 'auto' ? [] : tab === 'browser' ? device : (info?.voices ?? [])
     if (!onlyGender) return all
     // Voices the provider doesn't label stay visible: hiding them would hide most of the list.
     return all.filter((x) => x.gender === 'unknown' || x.gender === v.gender)
@@ -102,6 +103,20 @@ export function VoicePicker({
 
       {info?.unavailable && <p className="text-sm text-amber-300">{info.unavailable}</p>}
       {info?.note && <p className="text-xs text-mist">{info.note}</p>}
+      {tab === 'auto' && (
+        <div className="space-y-2 text-sm">
+          <p className="text-xs text-mist">
+            Free and needs no API key. Uses the natural-sounding Piper voice on your MIRA server
+            {can('local_speech') ? ' (ready)' : ' once it has downloaded'}, and this device's own
+            voices until then.
+          </p>
+          {v.provider !== 'auto' && (
+            <button type="button" className={ghostCls} onClick={() => void update({ provider: 'auto', voice_id: null })}>
+              Use automatic
+            </button>
+          )}
+        </div>
+      )}
       {tab === 'browser' && (
         <p className="text-xs text-mist">
           Voices built into this device's browser or operating system. They vary per device.
