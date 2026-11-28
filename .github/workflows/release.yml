@@ -55,10 +55,13 @@ jobs:
           Get-Item build/MIRA-Setup.exe | Format-List Name, Length
 
       - name: Install and start MIRA (smoke test)
+        timeout-minutes: 20
         shell: pwsh
         run: |
-          $p = Start-Process build/MIRA-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=""','/LOG=build\install.log' -Wait -PassThru
-          if ($p.ExitCode) { throw "setup exited with $($p.ExitCode)" }
+          # Not -Wait: that also waits for the MIRA server the installer starts, which never exits.
+          $p = Start-Process build/MIRA-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=""','/LOG=build\install.log' -PassThru
+          if (-not $p.WaitForExit(600000)) { throw 'setup did not finish in 10 minutes' }
+          if ($p.ExitCode) { Get-Content build/install.log -Tail 40; throw "setup exited with $($p.ExitCode)" }
           $ok = $false
           foreach ($i in 1..90) {
             try { $r = Invoke-RestMethod http://127.0.0.1:8000/api/v1/health/ready -TimeoutSec 3; if ($r.status -eq 'ok') { $ok = $true; break } } catch {}

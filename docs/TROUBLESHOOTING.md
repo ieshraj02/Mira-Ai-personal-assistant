@@ -40,6 +40,25 @@ revokes that session. Sign in again; the event appears under Privacy & security 
 Auth endpoints are rate limited per IP. Wait a minute, or raise
 `MIRA_AUTH_RATE_LIMIT_PER_MINUTE` for development.
 
+## Windows installer
+
+**MIRA doesn't open after installing, or the desktop app keeps showing the server address page**
+The server may still be starting the first time (it creates its database). Wait a minute. If it
+still doesn't connect, open the Start menu, run **MIRA server (start)**, and look at
+`%LOCALAPPDATA%\MIRA\logs\launcher.log` and `server.log`.
+
+**Port 8000 is already used by another program**
+Stop that program, or set a user environment variable `MIRA_PORT` (for example 8010) and
+start the server again; then enter `http://localhost:8010` in the desktop app.
+
+**The built-in model never becomes available**
+Check that Ollama is installed and running (its icon is in the tray). If not, install it from
+ollama.com; MIRA notices it within a minute and downloads the model.
+
+**Uninstalling**
+Settings > Apps > MIRA > Uninstall. Your conversations and settings stay in
+`%LOCALAPPDATA%\MIRA`; delete that folder to remove them too.
+
 ## Docker
 
 **`docker compose up` fails with `Invalid configuration: MIRA_JWT_SECRET…`**

@@ -1,5 +1,14 @@
 # MIRA
 
+<p align="center">
+  <a href="https://github.com/ieshraj02/Mira-Ai-personal-assistant/releases/latest/download/MIRA-Setup.exe">
+    <img alt="Download MIRA for Windows" src="https://img.shields.io/badge/Download-MIRA%20for%20Windows-0891b2?style=for-the-badge&logo=windows&logoColor=white" height="56">
+  </a>
+  <br>
+  <sub>Windows 10 or 11, 64-bit. Double-click <code>MIRA-Setup.exe</code>; no coding, Docker or API keys needed.
+  <a href="https://github.com/ieshraj02/Mira-Ai-personal-assistant/releases/latest">All downloads</a></sub>
+</p>
+
 A voice-first personal AI assistant with its own personality, long-term memory, Claude and Gemini
 behind one router, and tasks that act on your PC, calendar and email, always asking before
 anything consequential. Runs on your own server, used from the browser, a Windows desktop app,
@@ -28,7 +37,21 @@ screen (or from the desktop app's tray) to talk without touching anything.
 Free local building blocks: Piper (speech), faster-whisper (speech to text), openWakeWord (wake
 word), Obsidian (optional memory vault).
 
-## Run it with Docker (recommended)
+## Install on Windows (easiest)
+
+1. Click **Download MIRA for Windows** above and run `MIRA-Setup.exe`.
+2. If Windows says "Windows protected your PC", choose **More info**, then **Run anyway** (the
+   installer isn't code-signed yet).
+3. Keep "Install Ollama" ticked for the free built-in AI model. Setup installs for your account
+   only, starts MIRA and opens it. Create an account and start talking.
+
+The first start downloads free voice and AI models in the background (a few GB), so features
+switch on over the next few minutes. Your data stays in `%LOCALAPPDATA%\MIRA` on your PC.
+MIRA starts when you sign in to Windows; use **MIRA server (stop)** in the Start menu to stop it.
+
+To get the source code instead, use the green **Code** button, then **Download ZIP**.
+
+## Run it with Docker (servers, Linux, macOS)
 
 ```bash
 cp .env.docker.example .env     # fill in the two secrets; commands are in the file
