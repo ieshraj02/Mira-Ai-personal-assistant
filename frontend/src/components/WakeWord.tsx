@@ -1,4 +1,7 @@
-/** Runs the on-device wake word while the assistant is idle, and shows that it's listening. */
+/**
+ * Runs the on-device wake word while the assistant is idle, and shows that it's listening.
+ * Also starts listening on the desktop app's talk hotkey.
+ */
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSession } from '../lib/session'
@@ -15,6 +18,16 @@ export function WakeWord() {
   useEffect(() => {
     wakeRef.current = voice.wake
   })
+
+  // The desktop app's talk hotkey (Ctrl+Shift+Space) arrives as a plain DOM event.
+  useEffect(() => {
+    const onTalk = () => {
+      navigate('/conversations')
+      wakeRef.current()
+    }
+    window.addEventListener('mira:talk', onTalk)
+    return () => window.removeEventListener('mira:talk', onTalk)
+  }, [navigate])
 
   const wake = settings?.wake
   const active = Boolean(wake?.enabled && can('wake_word') && voice.state === 'idle')

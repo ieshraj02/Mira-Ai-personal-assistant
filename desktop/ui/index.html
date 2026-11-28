@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MIRA</title>
+    <link rel="stylesheet" href="setup.css" />
+  </head>
+  <body>
+    <main>
+      <div class="orb" aria-hidden="true"></div>
+      <h1>Connect to your MIRA server</h1>
+      <p>Enter the address you use for MIRA in your browser. You can change it later from the tray icon.</p>
+      <form id="form">
+        <label for="server">Server address</label>
+        <input id="server" name="server" autocomplete="url" placeholder="https://mira.example.com" required />
+        <p id="warn" class="warn" hidden>
+          This address isn't encrypted (http). Use it only on your own computer or home network.
+        </p>
+        <p id="error" class="error" role="alert"></p>
+        <button type="submit">Connect</button>
+      </form>
+      <p class="hint">Tip: press Ctrl+Shift+Space anywhere to open MIRA and start talking.</p>
+    </main>
+    <script src="setup.js"></script>
+  </body>
+</html>
