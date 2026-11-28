@@ -1,0 +1,21 @@
+# Local infrastructure for MIRA development.
+#   docker compose up -d db
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: mira
+      POSTGRES_PASSWORD: mira
+      POSTGRES_DB: mira
+    ports:
+      - "5432:5432"
+    volumes:
+      - mira-db:/var/lib/postgresql/data
+      - ./backend/scripts/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mira"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  mira-db:

@@ -1,0 +1,70 @@
+"""Application settings, loaded from environment variables (prefix MIRA_) or a .env file."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="MIRA_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
+    )
+
+    environment: Literal["development", "test", "production"] = "development"
+    app_name: str = "MIRA"
+
+    # Database. Must use the asyncpg driver: postgresql+asyncpg://user:pass@host:5432/db
+    database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/mira"
+
+    # Auth. jwt_secret must be a long random string; generate with
+    #   python -c "import secrets; print(secrets.token_urlsafe(64))"
+    jwt_secret: SecretStr = Field(default=SecretStr(""))
+    jwt_algorithm: str = "HS256"
+    access_token_minutes: int = 15
+    refresh_token_days: int = 30
+
+    # Fernet key used to encrypt third-party credentials at rest (integrations table).
+    # Generate with:
+    #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"  # noqa: E501
+    secret_encryption_key: SecretStr = Field(default=SecretStr(""))
+
+    # Comma-separated list of allowed browser origins.
+    cors_origins: str = "http://localhost:5173,tauri://localhost,http://tauri.localhost"
+
+    # Rate limiting for auth endpoints (per client IP).
+    auth_rate_limit_per_minute: int = 10
+
+    # Retention policies (days). 0 disables purging for that category.
+    audit_retention_days: int = 365
+    model_usage_retention_days: int = 365
+
+    # Embedding dimension used by the memories.embedding column (fixed by migration 0001).
+    embedding_dimensions: int = 1536
+
+    @field_validator("database_url")
+    @classmethod
+    def _require_asyncpg(cls, v: str) -> str:
+        if not v.startswith("postgresql+asyncpg://"):
+            raise ValueError("MIRA_DATABASE_URL must start with postgresql+asyncpg://")
+        return v
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    def validate_secrets(self) -> None:
+        """Fail fast at startup if required secrets are missing or weak."""
+        problems = []
+        if len(self.jwt_secret.get_secret_value()) < 32:
+            problems.append("MIRA_JWT_SECRET must be set to at least 32 characters")
+        if not self.secret_encryption_key.get_secret_value():
+            problems.append("MIRA_SECRET_ENCRYPTION_KEY must be set to a Fernet key")
+        if problems:
+            raise RuntimeError("Invalid configuration: " + "; ".join(problems))
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

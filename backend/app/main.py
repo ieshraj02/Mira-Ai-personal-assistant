@@ -1,0 +1,68 @@
+import logging
+import uuid
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.api.routes import auth, health, me, ws
+from app.core.config import Settings, get_settings
+from app.core.ratelimit import SlidingWindowLimiter
+from app.db.session import make_engine, make_sessionmaker
+
+log = logging.getLogger("mira")
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    settings.validate_secrets()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.engine = make_engine(settings)
+        app.state.sessionmaker = make_sessionmaker(app.state.engine)
+        yield
+        await app.state.engine.dispose()
+
+    app = FastAPI(title="MIRA API", version="0.1.0", lifespan=lifespan)
+    app.state.settings = settings
+    app.state.auth_limiter = SlidingWindowLimiter(settings.auth_rate_limit_per_minute)
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+    )
+
+    @app.middleware("http")
+    async def request_id(request: Request, call_next):
+        rid = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = rid
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_: Request, exc: RequestValidationError):
+        errors = [
+            {"field": ".".join(str(p) for p in e["loc"][1:]), "message": e["msg"]}
+            for e in exc.errors()
+        ]
+        return JSONResponse(
+            status_code=422, content={"detail": "Validation failed.", "errors": errors}
+        )
+
+    @app.exception_handler(Exception)
+    async def unhandled(request: Request, exc: Exception):
+        log.exception("Unhandled error on %s %s", request.method, request.url.path)
+        return JSONResponse(status_code=500, content={"detail": "Internal server error."})
+
+    api = "/api/v1"
+    app.include_router(health.router, prefix=api)
+    app.include_router(auth.router, prefix=api)
+    app.include_router(me.router, prefix=api)
+    app.include_router(ws.router, prefix=api)
+    return app
