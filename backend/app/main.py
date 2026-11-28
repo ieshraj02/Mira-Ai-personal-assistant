@@ -10,11 +10,24 @@ from fastapi.responses import JSONResponse
 
 from app.ai.factory import ProviderFactory
 from app.ai.orchestrator import Orchestrator
-from app.api.routes import assistant, auth, health, me, memory, tasks, voice, ws
+from app.api.routes import (
+    assistant,
+    auth,
+    health,
+    integrations,
+    me,
+    memory,
+    reminders,
+    tasks,
+    voice,
+    ws,
+)
 from app.core.config import Settings, get_settings
 from app.core.ratelimit import SlidingWindowLimiter
 from app.db.session import make_engine, make_sessionmaker
+from app.integrations.oauth import IntegrationService
 from app.memory.runtime import MemoryRuntime
+from app.reminders.service import ReminderRuntime
 from app.tasks.agents import AgentHub
 from app.tasks.engine import TaskEngine
 from app.voice.local import LocalVoice
@@ -34,6 +47,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.memory.start_polling()
         app.state.tasks.sessionmaker = app.state.sessionmaker
         await app.state.tasks.resume_interrupted()
+        app.state.reminders.sessionmaker = app.state.sessionmaker
+        reminder_loop = asyncio.create_task(app.state.reminders.run_forever())
 
         async def unload_idle_models() -> None:
             while True:
@@ -43,6 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         unloader = asyncio.create_task(unload_idle_models())
         yield
         unloader.cancel()
+        reminder_loop.cancel()
         await app.state.tasks.drain()
         await app.state.memory.stop()
         await app.state.engine.dispose()
@@ -62,12 +78,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.voice = voice.VoiceFactory()
     app.state.agents = AgentHub()
+    app.state.integrations = IntegrationService(settings)
+    app.state.reminders = ReminderRuntime(app.state.hub, settings.reminder_check_seconds)
     app.state.tasks = TaskEngine(
         settings,
         lambda: app.state.orchestrator.factory,
         app.state.agents,
         app.state.hub,
         app.state.memory,
+        app.state.integrations,
     )
     app.state.local_voice = LocalVoice(settings)
 
@@ -108,6 +127,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(assistant.router, prefix=api)
     app.include_router(memory.router, prefix=api)
     app.include_router(tasks.router, prefix=api)
+    app.include_router(integrations.router, prefix=api)
+    app.include_router(reminders.router, prefix=api)
     app.include_router(voice.router, prefix=api)
     app.include_router(ws.router, prefix=api)
     return app

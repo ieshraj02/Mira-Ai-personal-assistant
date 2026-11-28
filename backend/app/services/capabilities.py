@@ -8,7 +8,10 @@ from app.schemas.settings import Capability
 
 
 def compute(
-    keys: set[str], wake_ready: bool = False, local_voice: dict | None = None
+    keys: set[str],
+    wake_ready: bool = False,
+    local_voice: dict | None = None,
+    connected: list[str] | None = None,
 ) -> list[Capability]:
     local_voice = local_voice or {}
     local_tts = local_voice.get("tts", {})
@@ -44,6 +47,20 @@ def compute(
             "Computer and productivity tasks",
             claude,
             "Task planning and tool use need a Claude key.",
+        ),
+        cap(
+            "reminders",
+            "Reminders on all your devices",
+            True,
+            "",
+        ),
+        cap(
+            "calendar_mail",
+            "Calendar and email (Google or Microsoft)",
+            claude and bool(connected),
+            "Needs a Claude key and a connected Google or Microsoft account (Connected services)."
+            if claude
+            else "Needs a Claude key, then connect Google or Microsoft in Connected services.",
         ),
         cap(
             "memory",

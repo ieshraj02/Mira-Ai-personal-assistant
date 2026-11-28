@@ -19,6 +19,8 @@ class TaskIn(BaseModel):
 
     request: str = Field(min_length=3, max_length=4000)
     idempotency_key: str | None = Field(None, min_length=8, max_length=100)
+    # The browser's IANA time zone, so "tomorrow at 9" means the user's 9 o'clock.
+    timezone: str | None = Field(None, max_length=64)
 
 
 class StepOut(BaseModel):
@@ -95,7 +97,7 @@ async def create_task(
 ):
     try:
         task, created = await request.app.state.tasks.create(
-            session, principal.user.id, body.request, body.idempotency_key
+            session, principal.user.id, body.request, body.idempotency_key, body.timezone
         )
     except TaskError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
