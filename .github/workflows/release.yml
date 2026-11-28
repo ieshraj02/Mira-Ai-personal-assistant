@@ -1,8 +1,8 @@
 name: Windows installer
 
 # Builds MIRA-Setup.exe, installs it on a clean Windows runner and checks that MIRA starts.
-# Pushing a tag like v0.2.0 also publishes it as a GitHub Release, which the README's Download
-# button points to. Run it by hand from the Actions tab to build without publishing.
+# Pushing a tag like v0.2.0, or running it from the Actions tab with "publish" ticked, also
+# publishes it as a GitHub Release, which the README's Download button points to.
 on:
   push:
     tags: ["v*"]
@@ -12,6 +12,10 @@ on:
         description: "Version number for the installer (e.g. 0.2.0)"
         required: false
         default: "0.0.0-dev"
+      publish:
+        description: "Publish as a GitHub Release (creates the tag v<version>)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -88,7 +92,7 @@ jobs:
           path: build/MIRA-Setup.exe
 
       - name: Publish release
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || inputs.publish
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -100,4 +104,5 @@ jobs:
           - The first start downloads free voice and AI models in the background, so give it a few minutes.
           - Windows may show "Windows protected your PC" because the installer isn't code-signed yet: choose **More info**, then **Run anyway**.
           "@
-          gh release create $env:GITHUB_REF_NAME build/MIRA-Setup.exe --title "MIRA $env:GITHUB_REF_NAME" --notes $notes
+          $tag = "v${{ steps.v.outputs.version }}"
+          gh release create $tag build/MIRA-Setup.exe --target $env:GITHUB_SHA --title "MIRA $tag" --notes $notes
