@@ -40,6 +40,18 @@ class Settings(BaseSettings):
     audit_retention_days: int = 365
     model_usage_retention_days: int = 365
 
+    # Default model IDs. Users can pick others in the model manager from the list their own key
+    # reports (provider model listing), so nothing here is assumed to exist for every key.
+    # Checked against https://platform.claude.com/docs (Claude) and
+    # https://ai.google.dev/gemini-api/docs/models (Gemini) on 2026-11-28.
+    default_claude_model: str = "claude-opus-5-5"
+    default_gemini_model: str = "gemini-3.5-flash"
+    default_gemini_embedding_model: str = "gemini-embedding-001"
+    default_openai_embedding_model: str = "text-embedding-3-small"
+
+    # Where uploaded voice packs and wake-word files are stored.
+    data_dir: str = "./data"
+
     # Embedding dimension used by the memories.embedding column (fixed by migration 0001).
     embedding_dimensions: int = 1536
 

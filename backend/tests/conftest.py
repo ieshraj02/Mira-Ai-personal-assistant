@@ -31,10 +31,7 @@ from app.core.config import Settings  # noqa: E402
 from app.main import create_app  # noqa: E402
 
 BACKEND = Path(__file__).resolve().parents[1]
-TABLES = (
-    "approvals, tasks, messages, conversations, memories, model_usage, integrations, "
-    "audit_events, refresh_tokens, devices, users"
-)
+TABLES = "users, audit_events"  # everything else cascades from users
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -104,3 +101,19 @@ async def registered(client):
 
 def bearer(tokens: dict) -> dict:
     return {"Authorization": f"Bearer {tokens['access_token']}"}
+
+
+@pytest.fixture
+def fake(app):
+    from tests.fakes import FakeFactory
+
+    f = FakeFactory()
+    app.state.providers = f
+    app.state.orchestrator.factory = f
+    return f
+
+
+async def add_key(client, tokens, provider, key="test-key-0000"):
+    r = await client.put(f"/api/v1/keys/{provider}", json={"api_key": key}, headers=bearer(tokens))
+    assert r.status_code == 200, r.text
+    return r.json()

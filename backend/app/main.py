@@ -7,7 +7,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import auth, health, me, ws
+from app.ai.factory import ProviderFactory
+from app.ai.orchestrator import Orchestrator
+from app.api.routes import assistant, auth, health, me, voice, ws
 from app.core.config import Settings, get_settings
 from app.core.ratelimit import SlidingWindowLimiter
 from app.db.session import make_engine, make_sessionmaker
@@ -29,6 +31,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="MIRA API", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.auth_limiter = SlidingWindowLimiter(settings.auth_rate_limit_per_minute)
+    app.state.log = log
+    app.state.hub = ws.Hub()
+    app.state.providers = ProviderFactory()
+    app.state.orchestrator = Orchestrator(settings, app.state.providers)
+    app.state.voice = voice.VoiceFactory()
 
     app.add_middleware(
         CORSMiddleware,
@@ -64,5 +71,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router, prefix=api)
     app.include_router(auth.router, prefix=api)
     app.include_router(me.router, prefix=api)
+    app.include_router(assistant.router, prefix=api)
+    app.include_router(voice.router, prefix=api)
     app.include_router(ws.router, prefix=api)
     return app

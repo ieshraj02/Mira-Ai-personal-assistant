@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, Numeric, String, Text
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, Integer, Numeric, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -49,4 +49,11 @@ class ModelUsage(Base):
     latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     # Estimated USD cost; null when pricing for the model is unknown (never guessed).
     estimated_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    # Router context and outcome, so performance can be measured per category.
+    category: Mapped[str | None] = mapped_column(String(32))
+    success: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    error_kind: Mapped[str | None] = mapped_column(String(32))
+    message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="SET NULL")
+    )
     timestamp: Mapped[datetime] = created_at_column()

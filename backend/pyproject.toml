@@ -4,16 +4,26 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
+    "anthropic>=2.14.0",
     "argon2-cffi>=25.1.0",
     "asyncpg>=0.32.0",
     "cryptography>=50.0.2",
     "email-validator>=2.4.0",
     "fastapi>=0.165.0",
+    "google-genai>=3.6.1",
+    "httpx>=0.29.0",
+    "openai>=3.60.0",
     "pgvector>=0.5.1",
     "pydantic-settings>=2.16.3",
     "pyjwt>=2.15.1",
+    "python-multipart>=0.0.34",
     "sqlalchemy[asyncio]>=2.1.9",
     "uvicorn[standard]>=0.54.0",
+]
+
+[project.optional-dependencies]
+voicepacks = [
+    "piper-tts>=1.8.0",
 ]
 
 [dependency-groups]
@@ -28,6 +38,8 @@ dev = [
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+# tests/live needs real API keys; run explicitly: uv run pytest tests/live
+addopts = "--ignore=tests/live"
 
 [tool.ruff]
 line-length = 100
@@ -40,3 +52,5 @@ ignore = ["S101", "B008"]
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S105", "S106", "S603", "E501"]
 "alembic/*" = ["E501"]
+"app/personality/*" = ["E501"]
+"app/ai/router.py" = ["E501"]

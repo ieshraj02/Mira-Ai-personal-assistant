@@ -1,14 +1,15 @@
 /**
  * Authenticated WebSocket to the backend with automatic reconnect (exponential backoff + jitter).
- * Later phases stream assistant state, responses and task updates over this channel.
+ * Carries streamed chat responses, interruptions and cross-device sync events.
  */
 import { API_BASE, type MiraApi } from './api'
 
 export type LinkState = 'connecting' | 'online' | 'offline'
+export type ServerEvent = { type: string; request_id?: string; [k: string]: unknown }
+type Listener = (ev: ServerEvent) => void
 
 export interface RealtimeOptions {
   onState: (s: LinkState) => void
-  onMessage?: (msg: Record<string, unknown>) => void
 }
 
 export function wsUrl(base = API_BASE, loc: Location = window.location): string {
@@ -23,10 +24,12 @@ export function backoffDelay(attempt: number, rand = Math.random): number {
 
 export class Realtime {
   private ws: WebSocket | null = null
+  private ready = false
   private attempt = 0
   private timer: ReturnType<typeof setTimeout> | null = null
   private heartbeat: ReturnType<typeof setInterval> | null = null
   private stopped = false
+  private listeners = new Set<Listener>()
 
   private readonly api: MiraApi
   private readonly opts: RealtimeOptions
@@ -34,6 +37,22 @@ export class Realtime {
   constructor(api: MiraApi, opts: RealtimeOptions) {
     this.api = api
     this.opts = opts
+  }
+
+  get online() {
+    return this.ready
+  }
+
+  subscribe(fn: Listener): () => void {
+    this.listeners.add(fn)
+    return () => this.listeners.delete(fn)
+  }
+
+  /** Send a message. Returns false when not connected (caller decides how to retry). */
+  send(msg: Record<string, unknown>): boolean {
+    if (!this.ws || !this.ready) return false
+    this.ws.send(JSON.stringify(msg))
+    return true
   }
 
   start() {
@@ -47,6 +66,7 @@ export class Realtime {
     if (this.heartbeat) clearInterval(this.heartbeat)
     this.ws?.close(1000)
     this.ws = null
+    this.ready = false
   }
 
   private async connect() {
@@ -66,7 +86,7 @@ export class Realtime {
     this.ws = ws
     ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', token }))
     ws.onmessage = (ev) => {
-      let msg: Record<string, unknown>
+      let msg: ServerEvent
       try {
         msg = JSON.parse(ev.data as string)
       } catch {
@@ -74,19 +94,20 @@ export class Realtime {
       }
       if (msg.type === 'ready') {
         this.attempt = 0
+        this.ready = true
         this.opts.onState('online')
         this.heartbeat = setInterval(() => ws.send(JSON.stringify({ type: 'ping' })), 25_000)
       }
-      this.opts.onMessage?.(msg)
+      for (const fn of this.listeners) fn(msg)
     }
     ws.onclose = (ev) => {
       if (this.heartbeat) clearInterval(this.heartbeat)
+      const wasReady = this.ready
       this.ws = null
+      this.ready = false
+      if (wasReady) for (const fn of this.listeners) fn({ type: 'disconnected' })
       if (this.stopped) return
-      // 4401: token rejected (likely expired) -> refresh before the next attempt.
-      if (ev.code === 4401) {
-        this.api.refresh().catch(() => {})
-      }
+      if (ev.code === 4401) this.api.refresh().catch(() => {})
       this.schedule()
     }
   }

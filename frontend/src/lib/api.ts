@@ -165,6 +165,46 @@ export class MiraApi {
     return this.refreshing
   }
 
+  /** Authenticated request to any endpoint (see endpoints.ts for typed wrappers). */
+  call = <T>(method: string, path: string, body?: unknown) => this.authed<T>(method, path, body)
+
+  /** Authenticated multipart upload. */
+  async upload<T>(path: string, form: FormData): Promise<T> {
+    if (!this.accessToken) await this.refresh()
+    const send = () =>
+      this.fetchImpl(`${this.base}${path}`, {
+        method: 'POST',
+        headers: this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {},
+        body: form,
+      })
+    let res = await send()
+    if (res.status === 401 && (await this.refresh())) res = await send()
+    const data = await res.json().catch(() => null)
+    if (!res.ok) throw new ApiError(res.status, data?.detail ?? `Upload failed (${res.status})`, data?.errors ?? [])
+    return data as T
+  }
+
+  /** Authenticated binary fetch (audio). */
+  async blob(method: string, path: string, body?: unknown): Promise<Blob> {
+    if (!this.accessToken) await this.refresh()
+    const send = () =>
+      this.fetchImpl(`${this.base}${path}`, {
+        method,
+        headers: {
+          ...(this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {}),
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+    let res = await send()
+    if (res.status === 401 && (await this.refresh())) res = await send()
+    if (!res.ok) {
+      const data = await res.json().catch(() => null)
+      throw new ApiError(res.status, data?.detail ?? `Request failed (${res.status})`)
+    }
+    return res.blob()
+  }
+
   me = () => this.authed<User>('GET', '/me')
   devices = () => this.authed<Device[]>('GET', '/me/devices')
   revokeDevice = (id: string) => this.authed<void>('DELETE', `/me/devices/${id}`)

@@ -173,3 +173,35 @@ async def test_deleting_user_cascades(db):
     await db.delete(u)
     await db.commit()
     assert await db.scalar(select(Memory)) is None
+
+
+def test_websocket_chat_streams_and_syncs_other_devices():
+    from tests.conftest import bearer
+    from tests.fakes import FakeFactory, Script
+
+    app = create_app()
+    fake = FakeFactory()
+    fake.scripts["gemini"] = Script("Hello from Gemini")
+    with TestClient(app) as c:
+        app.state.providers = fake
+        app.state.orchestrator.factory = fake
+        tokens = c.post(f"{API}/auth/register", json=REGISTER).json()
+        c.put(f"{API}/keys/gemini", json={"api_key": "k-12345678"}, headers=bearer(tokens))
+        with c.websocket_connect(f"{API}/ws") as phone, c.websocket_connect(f"{API}/ws") as ws:
+            for s in (phone, ws):
+                s.send_json({"type": "auth", "token": tokens["access_token"]})
+                assert s.receive_json()["type"] == "ready"
+            ws.send_json({"type": "chat", "request_id": "r1", "text": "hello"})
+            events = []
+            while True:
+                ev = ws.receive_json()
+                events.append(ev)
+                if ev["type"] in ("done", "error"):
+                    break
+            types_ = [e["type"] for e in events]
+            assert types_[0] == "conversation" and "route" in types_ and types_[-1] == "done"
+            deltas = "".join(e["text"] for e in events if e["type"] == "delta")
+            assert deltas == "Hello from Gemini"
+            assert all(e["request_id"] == "r1" for e in events)
+            sync = phone.receive_json()
+            assert sync["type"] == "sync" and sync["entity"] == "conversation"

@@ -1,8 +1,17 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    SmallInteger,
+    String,
+    Text,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, created_at_column
@@ -31,6 +40,7 @@ class Message(Base):
     __tablename__ = "messages"
     __table_args__ = (
         CheckConstraint(f"role IN {MESSAGE_ROLES}", name="role_valid"),
+        CheckConstraint("feedback IN (-1, 1)", name="feedback_valid"),
         Index("ix_messages_conversation_id_created_at", "conversation_id", "created_at"),
     )
 
@@ -43,4 +53,8 @@ class Message(Base):
     # Which provider/model produced an assistant message (null for user messages).
     provider: Mapped[str | None] = mapped_column(String(32))
     model: Mapped[str | None] = mapped_column(String(100))
+    # Routing decision, citations, token usage, errors. Never contains secrets.
+    meta: Mapped[dict] = mapped_column("metadata", JSONB, nullable=False, server_default="{}")
+    # User feedback on assistant replies: 1 (good), -1 (bad), null (none). Feeds the router.
+    feedback: Mapped[int | None] = mapped_column(SmallInteger)
     created_at: Mapped[datetime] = created_at_column()
