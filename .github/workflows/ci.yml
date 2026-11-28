@@ -25,7 +25,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uv sync --frozen
+      # Local voice (Piper + faster-whisper) ships by default, so test with it installed.
+      - run: uv sync --frozen --extra local-voice
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q
